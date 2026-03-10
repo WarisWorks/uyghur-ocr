@@ -4,7 +4,7 @@ import {
   Upload, Camera, FileText, Copy, Download, Loader2, X, CheckCircle,
   Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
   Sun, Moon, Volume2, VolumeX, RefreshCw, Keyboard, Trash2,
-  MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan
+  MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee
 } from 'lucide-react';
 import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
 
@@ -809,6 +809,7 @@ function App() {
             { href: 'https://twitter.com/uyghurai', icon: Twitter, hoverClass: 'hover:bg-slate-800' },
             { href: 'https://youtube.com/@UyghurAI', icon: Youtube, hoverClass: 'hover:bg-red-600' },
             { href: 'https://idirak.com', icon: Globe, hoverClass: 'hover:bg-gradient-to-br hover:from-indigo-600 hover:to-purple-600' },
+            { href: 'https://buymeacoffee.com/uyghurai', icon: Coffee, hoverClass: 'hover:bg-yellow-500' },
           ].map(({ href, icon: Icon, hoverClass }) => (
             <a
               key={href}
