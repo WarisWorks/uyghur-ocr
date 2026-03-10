@@ -81,17 +81,56 @@ function App() {
     localStorage.setItem('theme', !darkMode ? 'dark' : 'light');
   };
 
+  // Compress image for mobile devices
+  const compressImage = (dataUrl, maxWidth = 1500, quality = 0.8) => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+
+        // Resize if too large
+        if (width > maxWidth) {
+          height = (height * maxWidth) / width;
+          width = maxWidth;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = dataUrl;
+    });
+  };
+
+  // Check if mobile device
+  const isMobile = () => {
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  };
+
   // Handle image upload
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
     if (file) processFile(file);
   };
 
-  const processFile = (file) => {
+  const processFile = async (file) => {
     if (file && file.type.startsWith('image/')) {
       const reader = new FileReader();
-      reader.onload = (e) => {
-        setImage(e.target.result);
+      reader.onload = async (e) => {
+        let imageData = e.target.result;
+
+        // Compress image on mobile to avoid memory issues
+        if (isMobile()) {
+          imageData = await compressImage(imageData, 1200, 0.7);
+        }
+
+        setImage(imageData);
         setText('');
         setConfidence(null);
         setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
@@ -181,7 +220,7 @@ function App() {
   }, [image, isProcessing, text]);
 
   // Process image with OCR
-  const processImage = async () => {
+  const processImage = async (retryCount = 0) => {
     if (!image) return;
 
     setIsProcessing(true);
@@ -189,24 +228,48 @@ function App() {
     setText('');
     setConfidence(null);
 
+    let worker = null;
+
     try {
-      const worker = await createWorker(language, 1, {
+      // Compress image further if on mobile and retrying
+      let processedImage = image;
+      if (isMobile() && retryCount > 0) {
+        processedImage = await compressImage(image, 800, 0.5);
+      }
+
+      worker = await createWorker(language, 1, {
         logger: (m) => {
           if (m.status === 'recognizing text') {
             setProgress(Math.round(m.progress * 100));
           }
         },
+        errorHandler: (err) => {
+          console.error('Worker error:', err);
+        }
       });
 
-      const { data } = await worker.recognize(image);
+      const { data } = await worker.recognize(processedImage);
       setText(data.text);
       setConfidence(Math.round(data.confidence));
       saveToHistory(image, data.text, language);
-      await worker.terminate();
     } catch (error) {
       console.error('OCR Error:', error);
-      setText('خاتالىق يۈز بەردى. قايتا سىناڭ.\nError occurred. Please try again.');
+
+      // Retry once on mobile with more compression
+      if (isMobile() && retryCount === 0) {
+        console.log('Retrying with compressed image...');
+        if (worker) {
+          try { await worker.terminate(); } catch (e) {}
+        }
+        setIsProcessing(false);
+        return processImage(1);
+      }
+
+      setText('خاتالىق يۈز بەردى. رەسىمنى كىچىكلىتىپ قايتا سىناڭ.\nError occurred. Try with a smaller image.');
     } finally {
+      if (worker) {
+        try { await worker.terminate(); } catch (e) {}
+      }
       setIsProcessing(false);
       setProgress(0);
     }
@@ -606,7 +669,7 @@ function App() {
                 {/* Process Button */}
                 <div className="flex justify-center">
                   <button
-                    onClick={processImage}
+                    onClick={() => processImage(0)}
                     disabled={isProcessing}
                     className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white rounded-xl font-semibold flex items-center gap-3 transition-all duration-300 shadow-lg shadow-indigo-500/25 hover:scale-105 disabled:hover:scale-100"
                   >
