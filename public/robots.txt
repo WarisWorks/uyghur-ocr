@@ -1,0 +1,11 @@
+# Robots.txt for Uyghur OCR
+# https://ocr.idirak.com
+
+User-agent: *
+Allow: /
+
+# Sitemap location
+Sitemap: https://ocr.idirak.com/sitemap.xml
+
+# Crawl-delay (optional, be nice to the server)
+Crawl-delay: 1
