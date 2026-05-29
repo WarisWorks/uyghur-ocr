@@ -7,6 +7,7 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee
 } from 'lucide-react';
 import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
+import FileUpload from './components/FileUpload';
 
 function App() {
   // Core states
@@ -531,44 +532,26 @@ function App() {
             }`}
           >
             {!image ? (
-              <div className={`border-2 border-dashed rounded-2xl p-12 text-center transition-colors duration-300 ${
+              <div className={`border-2 border-dashed rounded-2xl transition-colors duration-300 ${
                 isDragging
                   ? 'border-indigo-500 bg-indigo-500/5'
                   : darkMode ? 'border-white/20 hover:border-indigo-500/50' : 'border-slate-300 hover:border-indigo-400'
               }`}>
-                <div className="flex flex-col items-center gap-5">
-                  <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
-                    darkMode ? 'bg-indigo-500/20 border border-indigo-500/30' : 'bg-indigo-100 border border-indigo-200'
-                  }`}>
-                    <Upload className="w-8 h-8 text-indigo-500" />
-                  </div>
-                  <div>
-                    <p className={`text-lg mb-1 uyghur-text font-medium ${textClass}`}>
-                      رەسىم تاللاڭ، سۈرەپ تاشلاڭ ياكى چاپلاڭ
-                    </p>
-                    <p className={textMutedClass}>PNG, JPG, JPEG, WebP • Ctrl+V to paste</p>
-                  </div>
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-medium flex items-center gap-2 transition-all duration-300 shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:scale-105"
-                    >
-                      <Upload className="w-5 h-5" />
-                      <span className="uyghur-text">رەسىم يۈكلەش</span>
-                    </button>
-                    <button
-                      onClick={() => cameraInputRef.current?.click()}
-                      className={`px-6 py-3 rounded-xl font-medium flex items-center gap-2 transition-all duration-300 ${
-                        darkMode
-                          ? 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      <Camera className="w-5 h-5" />
-                      <span className="uyghur-text">كامېرا</span>
-                    </button>
-                  </div>
-                </div>
+                <FileUpload
+                  darkMode={darkMode}
+                  onChange={(files) => {
+                    if (files.length > 0) {
+                      const file = files[0];
+                      const reader = new FileReader();
+                      reader.onload = (e) => {
+                        setImage(e.target.result);
+                        setText('');
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  onCameraClick={() => cameraInputRef.current?.click()}
+                />
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -809,7 +792,7 @@ function App() {
             { href: 'https://twitter.com/uyghurai', icon: Twitter, hoverClass: 'hover:bg-slate-800' },
             { href: 'https://youtube.com/@UyghurAI', icon: Youtube, hoverClass: 'hover:bg-red-600' },
             { href: 'https://idirak.com', icon: Globe, hoverClass: 'hover:bg-gradient-to-br hover:from-indigo-600 hover:to-purple-600' },
-            { href: 'https://buymeacoffee.com/uyghurai', icon: Coffee, hoverClass: 'hover:bg-yellow-500' },
+            { href: 'https://ko-fi.com/uyghurAI', icon: Coffee, hoverClass: 'hover:bg-yellow-500' },
           ].map(({ href, icon: Icon, hoverClass }) => (
             <a
               key={href}
