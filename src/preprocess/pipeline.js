@@ -1,0 +1,290 @@
+/**
+ * Preprocessing pipeline.
+ *
+ * `runPipeline` is pure: Raster in, Raster out, with a record of every step it
+ * took. All canvas/DOM interaction lives in `canvas.js`, which keeps this file
+ * unit-testable in Node and makes the decision logic — the part that actually
+ * determines OCR accuracy — directly assertable.
+ */
+
+import { analyze } from './analyze';
+import { deskew as deskewImage } from './deskew';
+import {
+  binarizeGlobal,
+  binarizeSauvola,
+  brightnessContrast,
+  grayscale,
+  invert,
+  medianFilter,
+  pad,
+  resize,
+  rotate,
+} from './ops';
+
+/**
+ * Tesseract's line models are trained on roughly 300 DPI scans, where a typical
+ * text line is about this tall. Feeding it much smaller text is the single most
+ * common cause of poor results on phone photos.
+ */
+const TARGET_TEXT_HEIGHT = 32;
+
+/** Never upscale beyond this; past ~3x there is no new information to recover
+ * and the memory cost on mobile becomes the binding constraint. */
+const MAX_UPSCALE = 3;
+
+/** Hard ceiling on the longest edge of the preprocessed image. Tesseract's WASM
+ * heap is the limit here, not the algorithm. */
+const MAX_EDGE = 2600;
+
+/**
+ * Below this noise estimate, despeckling risks more than it repairs — see the
+ * dot-preservation note in `ops.medianFilter`.
+ *
+ * Calibrated against the synthetic fixtures in `__tests__/fixtures.js`: a clean
+ * page measures 0.000, 1% speckle measures 0.008, 3% measures 0.022 and 5%
+ * measures 0.033. Sitting the threshold at 0.015 leaves light speckle alone
+ * (not worth risking a diacritic over) and catches the rest.
+ */
+const NOISE_DESPECKLE_THRESHOLD = 0.015;
+
+/** Above this illumination unevenness, a single global threshold cannot be
+ * correct across the whole frame. A flat scan measures 0.00; a photo lit
+ * noticeably from one side measures 0.15 and up. */
+const UNEVEN_ILLUMINATION_THRESHOLD = 0.1;
+
+export const PRESETS = /** @type {const} */ ([
+  'auto',
+  'document',
+  'photo',
+  'screenshot',
+  'handwriting',
+  'none',
+]);
+
+/**
+ * @typedef {object} PreprocessOptions
+ * @property {typeof PRESETS[number]} [preset='auto']
+ * @property {{brightness?: number, contrast?: number, rotation?: number}} [adjustments]
+ *   The user's manual slider values, baked into the pixels handed to OCR.
+ * @property {boolean} [deskew]      force on/off, overriding the preset
+ * @property {boolean} [denoise]     force on/off, overriding the preset
+ * @property {boolean} [binarize]    force on/off, overriding the preset
+ * @property {boolean} [upscale]     force on/off, overriding the preset
+ * @property {number} [maxEdge]
+ */
+
+/**
+ * @typedef {object} PreprocessResult
+ * @property {import('./raster').Raster} image
+ * @property {string[]} steps        human-readable log of what was applied
+ * @property {import('./analyze').ImageStats} stats
+ * @property {number} skewAngle      degrees corrected (0 when none)
+ * @property {string} preset         the preset actually resolved and used
+ */
+
+/**
+ * Resolve `auto` into a concrete preset using the measured image statistics.
+ *
+ * @param {import('./analyze').ImageStats} stats
+ * @returns {typeof PRESETS[number]}
+ */
+export function resolvePreset(stats) {
+  const illumination = stats.illumination ?? 0;
+
+  // Camera captures: uneven illumination across the frame, or sensor grain.
+  // Checked first, because a photo can also be high-contrast and sparse and
+  // would otherwise be mistaken for a screenshot.
+  if (illumination > UNEVEN_ILLUMINATION_THRESHOLD || stats.noise > NOISE_DESPECKLE_THRESHOLD) {
+    return 'photo';
+  }
+  // Screenshots and digital exports: evenly lit, high contrast, sparse ink and
+  // no speckle. Binarising these only discards antialiasing that helps.
+  if (stats.noise < 0.005 && stats.contrast > 0.85 && stats.darkRatio < 0.35) {
+    return 'screenshot';
+  }
+  return 'document';
+}
+
+/**
+ * Per-preset op selection. Split out from `runPipeline` so the policy is
+ * readable in one place and can be asserted directly in tests.
+ *
+ * @param {typeof PRESETS[number]} preset
+ * @param {import('./analyze').ImageStats} stats
+ */
+function planFor(preset, stats) {
+  switch (preset) {
+    case 'screenshot':
+      return {
+        deskew: false,
+        binarize: false,
+        denoise: false,
+        upscale: true,
+        sauvola: null,
+      };
+    case 'photo':
+      return {
+        deskew: true,
+        binarize: true,
+        denoise: stats.noise > NOISE_DESPECKLE_THRESHOLD,
+        upscale: true,
+        // A wider window tolerates the slow illumination gradients typical of
+        // a hand-held capture without chasing local stroke detail.
+        sauvola: { window: 41, k: 0.25 },
+      };
+    case 'handwriting':
+      return {
+        deskew: true,
+        // Handwritten strokes vary in weight far more than type; a global
+        // threshold keeps light pen pressure from dropping out entirely, which
+        // adaptive thresholding tends to do at stroke ends.
+        binarize: true,
+        denoise: false,
+        upscale: true,
+        sauvola: null,
+      };
+    case 'none':
+      return { deskew: false, binarize: false, denoise: false, upscale: false, sauvola: null };
+    case 'document':
+    default:
+      return {
+        deskew: true,
+        binarize: true,
+        denoise: stats.noise > NOISE_DESPECKLE_THRESHOLD,
+        upscale: true,
+        sauvola: { window: 25, k: 0.2 },
+      };
+  }
+}
+
+/**
+ * Compute the upscale factor needed to bring text to `TARGET_TEXT_HEIGHT`,
+ * clamped by `MAX_UPSCALE` and the output size ceiling.
+ *
+ * @returns {number} 1 when no upscale is warranted
+ */
+export function upscaleFactor(stats, maxEdge = MAX_EDGE) {
+  if (!stats.textHeight || stats.textHeight <= 0) return 1;
+  if (stats.textHeight >= TARGET_TEXT_HEIGHT * 0.8) return 1;
+
+  const wanted = Math.min(MAX_UPSCALE, TARGET_TEXT_HEIGHT / stats.textHeight);
+  const longestEdge = Math.max(stats.width, stats.height);
+  const allowed = maxEdge / longestEdge;
+  const factor = Math.min(wanted, allowed);
+  return factor > 1.05 ? factor : 1;
+}
+
+/**
+ * Run the preprocessing pipeline.
+ *
+ * @param {import('./raster').Raster} input
+ * @param {PreprocessOptions} [options]
+ * @returns {PreprocessResult}
+ */
+export function runPipeline(input, options = {}) {
+  const {
+    preset: requestedPreset = 'auto',
+    adjustments = {},
+    maxEdge = MAX_EDGE,
+  } = options;
+
+  const steps = [];
+  let img = input;
+
+  // 1. User adjustments first, on the original colour data — these represent an
+  //    explicit instruction from the operator and everything downstream should
+  //    measure the image as they intend it to be read. Until now these sliders
+  //    only affected the CSS preview and were silently dropped before OCR.
+  const rotation = Number(adjustments.rotation) || 0;
+  if (rotation % 360 !== 0) {
+    img = rotate(img, rotation);
+    steps.push(`rotate ${rotation}deg (manual)`);
+  }
+  const brightness = Number(adjustments.brightness ?? 100);
+  const contrast = Number(adjustments.contrast ?? 100);
+  if (brightness !== 100 || contrast !== 100) {
+    img = brightnessContrast(img, { brightness, contrast });
+    steps.push(`brightness ${brightness}% / contrast ${contrast}% (manual)`);
+  }
+
+  // 2. Measure, then decide.
+  const stats = analyze(img);
+  const preset = requestedPreset === 'auto' ? resolvePreset(stats) : requestedPreset;
+  steps.push(`preset: ${preset}${requestedPreset === 'auto' ? ' (auto-detected)' : ''}`);
+
+  if (preset === 'none') {
+    return { image: img, steps, stats, skewAngle: 0, preset };
+  }
+
+  const plan = planFor(preset, stats);
+  // Explicit overrides win over the preset's defaults.
+  for (const key of ['deskew', 'denoise', 'binarize', 'upscale']) {
+    if (typeof options[key] === 'boolean') plan[key] = options[key];
+  }
+
+  // 3. Grayscale. Colour carries no signal for text recognition and every
+  //    subsequent op is cheaper on one channel.
+  img = grayscale(img);
+  steps.push('grayscale');
+
+  // 4. Polarity. Light-on-dark material must be flipped before thresholding.
+  if (stats.likelyInverted) {
+    img = invert(img);
+    steps.push('invert (light-on-dark detected)');
+  }
+
+  // 5. Deskew while the image is still continuous-tone: rotating after
+  //    binarisation produces ragged, partially-grey strokes.
+  let skewAngle = 0;
+  if (plan.deskew) {
+    const result = deskewImage(img);
+    img = result.image;
+    skewAngle = result.angle;
+    if (skewAngle !== 0) steps.push(`deskew ${skewAngle.toFixed(2)}deg`);
+  }
+
+  // 6. Upscale before thresholding so the threshold decision is made on
+  //    interpolated, smoother strokes rather than on a blocky original.
+  if (plan.upscale) {
+    const factor = upscaleFactor(stats, maxEdge);
+    if (factor > 1) {
+      img = resize(img, img.width * factor, img.height * factor);
+      steps.push(`upscale ${factor.toFixed(2)}x (text height ~${stats.textHeight}px)`);
+    }
+  }
+
+  // 7. Threshold.
+  if (plan.binarize) {
+    if (plan.sauvola) {
+      // Scale the window with the image so it always spans a few strokes.
+      const window = Math.max(15, Math.round(plan.sauvola.window * Math.max(1, img.height / 1000)) | 1);
+      img = binarizeSauvola(img, { window, k: plan.sauvola.k });
+      steps.push(`binarize sauvola (window ${window}, k ${plan.sauvola.k})`);
+    } else {
+      img = binarizeGlobal(img);
+      steps.push('binarize otsu');
+    }
+  }
+
+  // 8. Despeckle, only when the noise estimate justifies the risk to the dots
+  //    that distinguish Uyghur letterforms.
+  if (plan.denoise) {
+    img = medianFilter(img, 1);
+    steps.push(`despeckle 3x3 (noise ${stats.noise.toFixed(3)})`);
+  }
+
+  // 9. Quiet border for layout analysis.
+  const border = Math.max(8, Math.round(Math.min(img.width, img.height) * 0.01));
+  img = pad(img, border);
+  steps.push(`pad ${border}px`);
+
+  // 10. Final size guard.
+  const longest = Math.max(img.width, img.height);
+  if (longest > maxEdge) {
+    const factor = maxEdge / longest;
+    img = resize(img, img.width * factor, img.height * factor);
+    steps.push(`downscale to ${maxEdge}px max edge`);
+  }
+
+  return { image: img, steps, stats, skewAngle, preset };
+}

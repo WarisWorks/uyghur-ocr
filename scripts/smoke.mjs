@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/**
+ * Browser smoke test.
+ *
+ * The unit suite covers the preprocessing maths, but three things can only be
+ * checked in a real browser: that the canvas bridge decodes and re-encodes
+ * correctly, that the app shell renders without a runtime error, and that a
+ * real Tesseract result normalises into the shape the rest of the app expects.
+ * Those are exactly the integration points a unit test cannot reach.
+ *
+ * Usage:
+ *   npm run dev            # in one terminal
+ *   npm run test:smoke     # in another
+ *
+ * The OCR leg is skipped unless language models are available locally
+ * (`npm run vendor:tesseract -- --lang eng`), so the test is still useful on a
+ * machine or CI runner without them.
+ */
+
+import { existsSync, readdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const BASE_URL = process.env.SMOKE_URL ?? 'http://localhost:5173';
+const LANG_DIR = new URL('../public/tesseract/lang/', import.meta.url);
+
+const failures = [];
+const check = (name, condition, detail = '') => {
+  if (condition) {
+    console.log(`  ok    ${name}`);
+  } else {
+    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`);
+    failures.push(name);
+  }
+};
+
+// Hosts the app intentionally reaches that may be blocked in a sandbox; their
+// failure says nothing about the code under test.
+const OPTIONAL_HOSTS = ['r2.dev', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const page = await browser.newPage();
+
+const pageErrors = [];
+const failedRequests = [];
+page.on('pageerror', (e) => pageErrors.push(e.message));
+page.on('requestfailed', (r) => {
+  if (!OPTIONAL_HOSTS.some((h) => r.url().includes(h))) {
+    failedRequests.push(`${r.url().slice(0, 80)} (${r.failure()?.errorText})`);
+  }
+});
+
+console.log(`\nSmoke test against ${BASE_URL}\n`);
+await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+
+console.log('app shell');
+check('page has a title', (await page.title()).length > 0);
+check('hero heading renders', (await page.locator('h1').first().innerText()).trim().length > 0);
+check('no uncaught errors', pageErrors.length === 0, pageErrors.join('; '));
+check('no unexpected failed requests', failedRequests.length === 0, failedRequests.join('; '));
+
+console.log('\npreprocessing pipeline');
+const pre = await page.evaluate(async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 800;
+  canvas.height = 300;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 800, 300);
+  ctx.fillStyle = '#111';
+  ctx.font = '48px serif';
+  ctx.direction = 'rtl';
+  ctx.fillText('ئۇيغۇر تىلى', 700, 90);
+  ctx.fillText('رەسىمدىن تېكىست', 700, 170);
+  const dataUrl = canvas.toDataURL('image/png');
+
+  const mod = await import('/src/preprocess/index.js');
+  const presets = {};
+  for (const preset of mod.PRESETS) {
+    const r = await mod.preprocessImage(dataUrl, { preset });
+    presets[preset] = { ok: r.dataUrl.startsWith('data:image/png'), w: r.width, h: r.height, steps: r.steps.length };
+  }
+  const rotated = await mod.preprocessImage(dataUrl, { preset: 'none', adjustments: { rotation: 90 } });
+  const brightened = await mod.preprocessImage(dataUrl, { preset: 'none', adjustments: { brightness: 150 } });
+  return { presets, rotated: [rotated.width, rotated.height], brightened: brightened.dataUrl !== dataUrl, source: dataUrl };
+});
+
+for (const [preset, r] of Object.entries(pre.presets)) {
+  check(`preset "${preset}" produces a valid image`, r.ok, JSON.stringify(r));
+}
+check('manual rotation is baked into the OCR input', pre.rotated[0] === 300 && pre.rotated[1] === 800, `got ${pre.rotated.join('x')}`);
+check('manual brightness is baked into the OCR input', pre.brightened);
+
+console.log('\nOCR engine');
+const haveModels = existsSync(LANG_DIR) && readdirSync(LANG_DIR).some((f) => f.endsWith('.traineddata.gz'));
+if (!haveModels) {
+  console.log('  skip  no local language models (run: npm run vendor:tesseract -- --lang eng)');
+} else {
+  const lang = readdirSync(LANG_DIR).find((f) => f.endsWith('.traineddata.gz')).replace('.traineddata.gz', '');
+  const ocr = await page.evaluate(async ({ lang }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 700;
+    canvas.height = 140;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 700, 140);
+    ctx.fillStyle = '#000';
+    ctx.font = '56px serif';
+    ctx.fillText('Uyghur OCR test', 30, 90);
+
+    const pre = await import('/src/preprocess/index.js');
+    const eng = await import('/src/ocr/engine.js');
+    const prepared = await pre.preprocessImage(canvas.toDataURL('image/png'), { preset: 'auto' });
+    try {
+      const r = await eng.recognize(prepared.dataUrl, { language: lang, mode: 'line' });
+      return { ok: true, text: r.text.trim(), confidence: r.confidence, lines: r.lines.length, words: r.lines[0]?.words.length ?? 0, bbox: r.lines[0]?.bbox };
+    } catch (e) {
+      return { ok: false, error: String(e).slice(0, 200) };
+    }
+  }, { lang });
+
+  check('recognition completes', ocr.ok, ocr.error);
+  if (ocr.ok) {
+    check('text is recovered', /Uyghur/i.test(ocr.text), JSON.stringify(ocr.text));
+    check('confidence is reported', ocr.confidence > 0, String(ocr.confidence));
+    check('lines are normalised', ocr.lines > 0);
+    check('per-word geometry is present', ocr.words > 0 && ocr.bbox?.x1 > 0);
+  }
+}
+
+await browser.close();
+console.log(failures.length ? `\n${failures.length} check(s) failed\n` : '\nAll checks passed\n');
+process.exit(failures.length ? 1 : 0);

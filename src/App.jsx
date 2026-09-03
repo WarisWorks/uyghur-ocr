@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { createWorker } from 'tesseract.js';
 import {
   Upload, Camera, FileText, Copy, Download, Loader2, X, CheckCircle,
   Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
   Sun, Moon, Volume2, VolumeX, RefreshCw, Keyboard, Trash2,
-  MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee
+  MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
+  Wand2, SlidersHorizontal
 } from 'lucide-react';
 import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
+import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
+import { recognize, terminateWorker, SEGMENTATION_MODES } from './ocr/engine';
 import FileUpload from './components/FileUpload';
 
 function App() {
@@ -32,6 +34,13 @@ function App() {
   });
   const [showImageTools, setShowImageTools] = useState(false);
   const [confidence, setConfidence] = useState(null);
+
+  // Preprocessing + segmentation controls
+  const [preprocessPreset, setPreprocessPreset] = useState('auto');
+  const [segmentationMode, setSegmentationMode] = useState('auto');
+  const [preprocessInfo, setPreprocessInfo] = useState(null);
+  const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
+  const [ocrResult, setOcrResult] = useState(null);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -62,6 +71,10 @@ function App() {
     }
   }, []);
 
+  // Release the OCR worker when the app goes away. The engine keeps one alive
+  // between runs so repeated recognitions on the same image stay fast.
+  useEffect(() => () => { terminateWorker(); }, []);
+
   // Save history to localStorage
   const saveToHistory = useCallback((imageData, extractedText, lang) => {
     const newEntry = {
@@ -82,33 +95,6 @@ function App() {
     localStorage.setItem('theme', !darkMode ? 'dark' : 'light');
   };
 
-  // Compress image for mobile devices
-  const compressImage = (dataUrl, maxWidth = 1500, quality = 0.8) => {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
-        // Resize if too large
-        if (width > maxWidth) {
-          height = (height * maxWidth) / width;
-          width = maxWidth;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = dataUrl;
-    });
-  };
-
   // Check if mobile device
   const isMobile = () => {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
@@ -126,14 +112,22 @@ function App() {
       reader.onload = async (e) => {
         let imageData = e.target.result;
 
-        // Compress image on mobile to avoid memory issues
+        // Compress on mobile to avoid running the WASM heap out of memory.
+        // The preprocessing pipeline upscales again where the text is too small,
+        // so this costs little in accuracy.
         if (isMobile()) {
-          imageData = await compressImage(imageData, 1200, 0.7);
+          try {
+            imageData = await downscaleToDataUrl(imageData, 1400, 0.8);
+          } catch (err) {
+            console.warn('Downscale failed, using original:', err);
+          }
         }
 
         setImage(imageData);
         setText('');
         setConfidence(null);
+        setOcrResult(null);
+        setPreprocessInfo(null);
         setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
       };
       reader.readAsDataURL(file);
@@ -228,49 +222,68 @@ function App() {
     setProgress(0);
     setText('');
     setConfidence(null);
-
-    let worker = null;
+    setPreprocessInfo(null);
+    setOcrResult(null);
 
     try {
-      // Compress image further if on mobile and retrying
-      let processedImage = image;
-      if (isMobile() && retryCount > 0) {
-        processedImage = await compressImage(image, 800, 0.5);
+      // 1. Preprocess. This also bakes in the brightness/contrast/rotation the
+      //    user set — previously those only affected the CSS preview and were
+      //    silently dropped before recognition.
+      let ocrInput = image;
+      let steps = [];
+      let info = null;
+
+      try {
+        const prepared = await preprocessImage(image, {
+          preset: preprocessPreset,
+          adjustments: imageAdjustments,
+          // Retrying means the first attempt exhausted memory, so cap harder.
+          maxEdge: retryCount > 0 ? 1600 : (isMobile() ? 2000 : 2600),
+        });
+        ocrInput = prepared.dataUrl;
+        steps = prepared.steps;
+        info = {
+          preset: prepared.preset,
+          steps: prepared.steps,
+          skewAngle: prepared.skewAngle,
+          dataUrl: prepared.dataUrl,
+          width: prepared.width,
+          height: prepared.height,
+        };
+        setPreprocessInfo(info);
+      } catch (err) {
+        // Preprocessing is an enhancement, never a gate: if it fails the
+        // original image still goes to the engine.
+        console.warn('Preprocessing failed, using original image:', err);
       }
 
-      worker = await createWorker(language, 1, {
-        logger: (m) => {
-          if (m.status === 'recognizing text') {
-            setProgress(Math.round(m.progress * 100));
-          }
-        },
-        errorHandler: (err) => {
-          console.error('Worker error:', err);
-        }
+      // 2. Recognize.
+      const result = await recognize(ocrInput, {
+        language,
+        mode: segmentationMode,
+        onProgress: setProgress,
+        imageSize: info ? { width: info.width, height: info.height } : undefined,
+        preprocessSteps: steps,
       });
 
-      const { data } = await worker.recognize(processedImage);
-      setText(data.text);
-      setConfidence(Math.round(data.confidence));
-      saveToHistory(image, data.text, language);
+      setText(result.text);
+      setConfidence(result.confidence);
+      setOcrResult(result);
+      saveToHistory(image, result.text, language);
     } catch (error) {
       console.error('OCR Error:', error);
 
-      // Retry once on mobile with more compression
-      if (isMobile() && retryCount === 0) {
-        console.log('Retrying with compressed image...');
-        if (worker) {
-          try { await worker.terminate(); } catch (e) {}
-        }
+      // Retry once with a tighter size budget — the usual cause on mobile is
+      // the WASM heap, not the image itself.
+      if (retryCount === 0) {
+        console.log('Retrying with a smaller image...');
+        await terminateWorker();
         setIsProcessing(false);
         return processImage(1);
       }
 
       setText('خاتالىق يۈز بەردى. رەسىمنى كىچىكلىتىپ قايتا سىناڭ.\nError occurred. Try with a smaller image.');
     } finally {
-      if (worker) {
-        try { await worker.terminate(); } catch (e) {}
-      }
       setIsProcessing(false);
       setProgress(0);
     }
@@ -339,6 +352,9 @@ function App() {
     setText('');
     setProgress(0);
     setConfidence(null);
+    setOcrResult(null);
+    setPreprocessInfo(null);
+    setShowPreprocessedPreview(false);
     setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
   };
 
@@ -591,7 +607,64 @@ function App() {
 
                 {/* Image Adjustment Tools */}
                 {showImageTools && (
-                  <div className={`p-4 rounded-xl ${darkMode ? 'bg-black/30' : 'bg-slate-100'}`}>
+                  <div className={`p-4 rounded-xl space-y-5 ${darkMode ? 'bg-black/30' : 'bg-slate-100'}`}>
+
+                    {/* Enhancement preset */}
+                    <div>
+                      <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <Wand2 className="w-4 h-4" /> Enhance
+                        <span className="text-xs opacity-60">
+                          {PRESET_LABELS[preprocessPreset]?.hint}
+                        </span>
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            onClick={() => setPreprocessPreset(preset)}
+                            title={PRESET_LABELS[preset]?.hint}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                              preprocessPreset === preset
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                                : darkMode
+                                  ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
+                                  : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
+                          >
+                            {PRESET_LABELS[preset]?.label ?? preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Page segmentation mode */}
+                    <div>
+                      <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <SlidersHorizontal className="w-4 h-4" /> Text layout
+                        <span className="text-xs opacity-60">
+                          {SEGMENTATION_MODES.find((m) => m.id === segmentationMode)?.hint}
+                        </span>
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {SEGMENTATION_MODES.map((mode) => (
+                          <button
+                            key={mode.id}
+                            onClick={() => setSegmentationMode(mode.id)}
+                            title={mode.hint}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                              segmentationMode === mode.id
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                                : darkMode
+                                  ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
+                                  : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
+                          >
+                            {mode.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
                         <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
@@ -639,15 +712,56 @@ function App() {
                 {/* Image Preview */}
                 <div className="relative overflow-hidden rounded-2xl">
                   <img
-                    src={image}
+                    src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
                     alt="Uploaded"
                     className="w-full max-h-[350px] object-contain rounded-xl"
-                    style={{
+                    style={showPreprocessedPreview && preprocessInfo ? undefined : {
                       filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
                       transform: `rotate(${imageAdjustments.rotation}deg)`
                     }}
                   />
+                  {showPreprocessedPreview && preprocessInfo && (
+                    <span className="absolute top-2 left-2 px-2 py-1 rounded-lg text-[11px] font-medium bg-black/70 text-white backdrop-blur-sm">
+                      What the OCR engine sees
+                    </span>
+                  )}
                 </div>
+
+                {/* What preprocessing did — shown after a run so the result is
+                    explainable rather than magic. */}
+                {preprocessInfo && (
+                  <div className={`rounded-xl px-4 py-3 text-xs ${darkMode ? 'bg-black/30 text-gray-400' : 'bg-slate-100 text-slate-600'}`}>
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <span className="flex items-center gap-2">
+                        <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
+                        Enhanced as <strong className="font-semibold">{PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}</strong>
+                        {preprocessInfo.skewAngle !== 0 && (
+                          <> · straightened {preprocessInfo.skewAngle.toFixed(1)}°</>
+                        )}
+                      </span>
+                      <button
+                        onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
+                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                          showPreprocessedPreview
+                            ? 'bg-indigo-500 text-white'
+                            : darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-white hover:bg-slate-200 border border-slate-200'
+                        }`}
+                      >
+                        {showPreprocessedPreview ? 'Show original' : 'Show processed'}
+                      </button>
+                    </div>
+                    <details className="mt-2">
+                      <summary className="cursor-pointer opacity-70 hover:opacity-100">
+                        {preprocessInfo.steps.length} steps applied
+                      </summary>
+                      <ul className="mt-1.5 space-y-0.5 ltr:pl-4 rtl:pr-4 list-disc opacity-80">
+                        {preprocessInfo.steps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                )}
 
                 {/* Process Button */}
                 <div className="flex justify-center">

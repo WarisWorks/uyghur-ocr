@@ -1,0 +1,58 @@
+/**
+ * Public entry point for image preprocessing.
+ *
+ * Consumers should import from here rather than reaching into the internal
+ * modules, so the op-level API stays free to change.
+ */
+
+import { toRaster, toDataUrl } from './canvas';
+import { runPipeline, PRESETS } from './pipeline';
+
+export { PRESETS, runPipeline, resolvePreset, upscaleFactor } from './pipeline';
+export { analyze } from './analyze';
+export { estimateSkew, deskew } from './deskew';
+export { toRaster, toDataUrl, toBlob, downscaleToDataUrl, getDimensions } from './canvas';
+export { createRaster, rasterFromGray, toGrayArray } from './raster';
+
+/**
+ * Human-readable preset labels for the UI.
+ * @type {Record<string, {label: string, hint: string}>}
+ */
+export const PRESET_LABELS = {
+  auto: { label: 'Auto', hint: 'Inspect the image and choose' },
+  document: { label: 'Scan', hint: 'Flatbed scans and clean pages' },
+  photo: { label: 'Photo', hint: 'Phone photos, uneven lighting' },
+  screenshot: { label: 'Screen', hint: 'Screenshots and digital exports' },
+  handwriting: { label: 'Handwriting', hint: 'Pen and ink, variable stroke weight' },
+  none: { label: 'Off', hint: 'Send the image untouched' },
+};
+
+/**
+ * Preprocess an image source and return a data URL ready for the OCR engine.
+ *
+ * @param {string | Blob} source
+ * @param {import('./pipeline').PreprocessOptions} [options]
+ * @returns {Promise<{dataUrl: string, steps: string[], stats: import('./analyze').ImageStats, skewAngle: number, preset: string, width: number, height: number}>}
+ */
+export async function preprocessImage(source, options = {}) {
+  const raster = await toRaster(source);
+  const result = runPipeline(raster, options);
+  return {
+    dataUrl: toDataUrl(result.image, { type: 'image/png' }),
+    steps: result.steps,
+    stats: result.stats,
+    skewAngle: result.skewAngle,
+    preset: result.preset,
+    width: result.image.width,
+    height: result.image.height,
+  };
+}
+
+/**
+ * Convenience guard for callers that want to know whether a preset name is one
+ * the pipeline understands before persisting it.
+ * @param {string} value
+ */
+export function isValidPreset(value) {
+  return PRESETS.includes(value);
+}
