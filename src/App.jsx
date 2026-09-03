@@ -4,11 +4,17 @@ import {
   Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
   Sun, Moon, Volume2, VolumeX, RefreshCw, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
-  Wand2, SlidersHorizontal
+  Wand2, SlidersHorizontal, Sparkle, AlertTriangle
 } from 'lucide-react';
 import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
 import { recognize, terminateWorker, SEGMENTATION_MODES } from './ocr/engine';
+import {
+  transcribeWithVisionModel,
+  getFallbackAvailability,
+  shouldSuggestFallback,
+  FallbackError,
+} from './ai';
 import FileUpload from './components/FileUpload';
 
 function App() {
@@ -42,6 +48,13 @@ function App() {
   const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
   const [ocrResult, setOcrResult] = useState(null);
 
+  // AI fallback. Never invoked automatically — sending an image to a provider
+  // is a deliberate act by the user, so it is always behind a button press.
+  const [aiAvailability, setAiAvailability] = useState(null);
+  const [isTranscribingWithAi, setIsTranscribingWithAi] = useState(false);
+  const [aiError, setAiError] = useState(null);
+  const [aiResult, setAiResult] = useState(null);
+
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const dropZoneRef = useRef(null);
@@ -69,6 +82,16 @@ function App() {
     if (savedTheme) {
       setDarkMode(savedTheme === 'dark');
     }
+  }, []);
+
+  // Ask the server once whether an AI fallback is configured, so the button is
+  // only shown on deployments that can actually serve it.
+  useEffect(() => {
+    let cancelled = false;
+    getFallbackAvailability().then((info) => {
+      if (!cancelled) setAiAvailability(info);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   // Release the OCR worker when the app goes away. The engine keeps one alive
@@ -128,6 +151,8 @@ function App() {
         setConfidence(null);
         setOcrResult(null);
         setPreprocessInfo(null);
+        setAiError(null);
+        setAiResult(null);
         setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
       };
       reader.readAsDataURL(file);
@@ -224,6 +249,8 @@ function App() {
     setConfidence(null);
     setPreprocessInfo(null);
     setOcrResult(null);
+    setAiError(null);
+    setAiResult(null);
 
     try {
       // 1. Preprocess. This also bakes in the brightness/contrast/rotation the
@@ -286,6 +313,43 @@ function App() {
     } finally {
       setIsProcessing(false);
       setProgress(0);
+    }
+  };
+
+  // Escalate to the vision model. Always user-initiated: this is the only path
+  // in the app that sends an image off the device.
+  const runAiFallback = async () => {
+    if (!image || isTranscribingWithAi) return;
+
+    setIsTranscribingWithAi(true);
+    setAiError(null);
+
+    try {
+      // Send the preprocessed image where we have one — it is the same image
+      // Tesseract saw, deskewed and cleaned, which helps the vision model too.
+      const source = preprocessInfo?.dataUrl ?? image;
+
+      const result = await transcribeWithVisionModel({ image: source, language });
+
+      if (!result.text.trim()) {
+        setAiError('The model could not find any readable text in this image.');
+        return;
+      }
+
+      setText(result.text);
+      setConfidence(null);
+      setAiResult(result);
+      setOcrResult(result);
+      saveToHistory(image, result.text, language);
+    } catch (error) {
+      console.error('AI fallback error:', error);
+      setAiError(
+        error instanceof FallbackError
+          ? error.message
+          : 'Could not reach the transcription service.',
+      );
+    } finally {
+      setIsTranscribingWithAi(false);
     }
   };
 
@@ -355,6 +419,8 @@ function App() {
     setOcrResult(null);
     setPreprocessInfo(null);
     setShowPreprocessedPreview(false);
+    setAiError(null);
+    setAiResult(null);
     setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
   };
 
@@ -817,11 +883,20 @@ function App() {
                       <span>{wordCount} words</span>
                       <span>•</span>
                       <span>{charCount} chars</span>
-                      {confidence && (
+                      {confidence !== null && confidence !== undefined && (
                         <>
                           <span>•</span>
                           <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
                             {confidence}% confidence
+                          </span>
+                        </>
+                      )}
+                      {aiResult && (
+                        <>
+                          <span>•</span>
+                          <span className="text-indigo-400 flex items-center gap-1">
+                            <Sparkle className="w-3 h-3" />
+                            {aiResult.sourceLabel}
                           </span>
                         </>
                       )}
@@ -883,6 +958,69 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              {/* AI fallback. Offered only where the server reports a provider is
+                  configured, and never triggered automatically. */}
+              {aiAvailability?.available && (
+                <div className={`mb-4 rounded-xl px-4 py-3 ${
+                  shouldSuggestFallback(ocrResult)
+                    ? darkMode ? 'bg-amber-500/10 border border-amber-500/30' : 'bg-amber-50 border border-amber-200'
+                    : darkMode ? 'bg-black/30' : 'bg-slate-100'
+                }`}>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className={`text-xs ${textMutedClass} flex items-start gap-2`}>
+                      {shouldSuggestFallback(ocrResult) ? (
+                        <>
+                          <AlertTriangle className="w-4 h-4 mt-px text-amber-500 shrink-0" />
+                          <span>
+                            <span className={darkMode ? 'text-amber-300' : 'text-amber-700'}>
+                              This result looks unreliable.
+                            </span>{' '}
+                            {aiAvailability.label} reads handwriting and damaged scans far better
+                            than the on-device engine.
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkle className="w-4 h-4 mt-px text-indigo-400 shrink-0" />
+                          <span>Not quite right? Try a second opinion from {aiAvailability.label}.</span>
+                        </>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={runAiFallback}
+                      disabled={isTranscribingWithAi}
+                      className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition-all bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white disabled:opacity-50 shrink-0"
+                    >
+                      {isTranscribingWithAi ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Reading…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkle className="w-4 h-4" />
+                          <span>Improve with AI</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Sending the image off the device is worth stating plainly,
+                      once, at the point of decision. */}
+                  <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70`}>
+                    Sends this image to {aiAvailability.label} for transcription. Nothing is stored.
+                  </p>
+
+                  {aiError && (
+                    <p className="mt-2 text-xs text-red-400 flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      {aiError}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Text Area */}
               <div className={`rounded-xl p-4 ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}>
