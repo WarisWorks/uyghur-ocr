@@ -90,6 +90,25 @@ for (const [preset, r] of Object.entries(pre.presets)) {
 check('manual rotation is baked into the OCR input', pre.rotated[0] === 300 && pre.rotated[1] === 800, `got ${pre.rotated.join('x')}`);
 check('manual brightness is baked into the OCR input', pre.brightened);
 
+console.log('\nAI fallback client');
+const ai = await page.evaluate(async () => {
+  const mod = await import('/src/ai/index.js');
+  // In `vite dev` there is no /api route, so the dev server answers with
+  // index.html — a 200 carrying HTML. This is the same shape a static host
+  // returns, and the client must read it as "unavailable" rather than
+  // crashing or offering a button that cannot work.
+  const availability = await mod.getFallbackAvailability({ force: true });
+  return {
+    availability,
+    suggestsOnLowConfidence: mod.shouldSuggestFallback({ source: 'tesseract', confidence: 40, text: 'x' }),
+    quietOnGoodResult: mod.shouldSuggestFallback({ source: 'tesseract', confidence: 95, text: 'x' }),
+  };
+});
+check('availability probe degrades to unavailable without an API route', ai.availability.available === false, JSON.stringify(ai.availability));
+check('probe returns a well-formed shape', ai.availability.provider === null && ai.availability.model === null);
+check('low confidence suggests the fallback', ai.suggestsOnLowConfidence === true);
+check('a good result does not', ai.quietOnGoodResult === false);
+
 console.log('\nOCR engine');
 const haveModels = existsSync(LANG_DIR) && readdirSync(LANG_DIR).some((f) => f.endsWith('.traineddata.gz'));
 if (!haveModels) {
