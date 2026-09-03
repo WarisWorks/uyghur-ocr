@@ -90,6 +90,89 @@ for (const [preset, r] of Object.entries(pre.presets)) {
 check('manual rotation is baked into the OCR input', pre.rotated[0] === 300 && pre.rotated[1] === 800, `got ${pre.rotated.join('x')}`);
 check('manual brightness is baked into the OCR input', pre.brightened);
 
+console.log('\nbox editor geometry');
+const boxes = await page.evaluate(async () => {
+  const geo = await import('/src/ocr/geometry.js');
+  const docm = await import('/src/ocr/document.js');
+
+  const result = {
+    imageSize: { width: 1200, height: 800 },
+    lines: [{
+      text: 'ئۇيغۇر تىلى',
+      confidence: 80,
+      bbox: { x0: 100, y0: 200, x1: 500, y1: 260 },
+      words: [
+        { text: 'ئۇيغۇر', confidence: 90, bbox: { x0: 320, y0: 200, x1: 500, y1: 260 } },
+        { text: 'تىلى', confidence: 45, bbox: { x0: 100, y0: 200, x1: 300, y1: 260 } },
+      ],
+    }],
+  };
+
+  const doc = docm.fromResult(result);
+  // A realistic container: narrower than the image, so it scales down.
+  const container = { width: 640, height: 360 };
+  const t = geo.fitTransform(doc.imageSize, container);
+
+  // For every word, project its box to the screen, take the visual centre, map
+  // back, and confirm the hit test returns that same word. This is the property
+  // that makes clicking a box actually select the word under the cursor.
+  const roundTrips = docm.allWords(doc).map((word) => {
+    const style = geo.boxToStyle(word.bbox, t);
+    const centre = { x: style.left + style.width / 2, y: style.top + style.height / 2 };
+    const hit = docm.wordAt(doc, geo.pointToImage(centre, t), 4);
+    return hit?.id === word.id;
+  });
+
+  const edited = docm.updateWord(doc, 'w0-1', 'تىللار');
+
+  return {
+    scale: t.scale,
+    allRoundTrip: roundTrips.every(Boolean),
+    boxesOnScreen: docm.allWords(doc).map((w) => geo.boxToStyle(w.bbox, t)),
+    readingOrder: docm.allWords(doc).map((w) => w.text),
+    uncertain: docm.lowConfidenceWords(doc, 70).map((w) => w.text),
+    textAfterEdit: docm.toText(edited),
+    editedCount: docm.stats(edited).edited,
+  };
+});
+check('boxes round-trip screen → image → hit test', boxes.allRoundTrip);
+check('boxes land inside the container', boxes.boxesOnScreen.every((b) => b.left >= 0 && b.top >= 0 && b.width > 0 && b.height > 0), JSON.stringify(boxes.boxesOnScreen));
+check('reading order is preserved for RTL', boxes.readingOrder.join(' ') === 'ئۇيغۇر تىلى', boxes.readingOrder.join(' '));
+check('low-confidence words are identified', boxes.uncertain.join(',') === 'تىلى', boxes.uncertain.join(','));
+check('editing a word regenerates the text', boxes.textAfterEdit === 'ئۇيغۇر تىللار', boxes.textAfterEdit);
+check('edit is counted', boxes.editedCount === 1);
+
+console.log('\ntext correction');
+const correction = await page.evaluate(async () => {
+  const mod = await import('/src/correction/index.js');
+  const { Lexicon } = mod;
+  const lex = new Lexicon(['كىتاب', 'ياخشى', 'مەكتەپ']);
+
+  const clean = mod.normalize('کــىتاب  ١٢٣');
+  const analysis = mod.analyze('بۇ كىتاپ هەم ياخشى', { lexicon: lex });
+  const wordIssue = analysis.issues.find((i) => i.type === 'unknown-word');
+  const charIssue = analysis.issues.find((i) => i.type === 'ambiguous-character');
+
+  return {
+    normalized: clean,
+    inflected: mod.analyze('كىتابلىرىمىزدىن', { lexicon: lex }).stats,
+    wordSuggestion: wordIssue?.suggestions[0]?.text ?? null,
+    wordSpan: wordIssue ? analysis.text.slice(wordIssue.start, wordIssue.end) : null,
+    charCandidates: charIssue?.suggestions.map((s) => s.text) ?? [],
+    applied: wordIssue
+      ? mod.applyCorrections(analysis.text, [{ start: wordIssue.start, end: wordIssue.end, replacement: 'كىتاب' }])
+      : null,
+    recorderOff: (await import('/src/correction/corpus.js')).recorder.enabled,
+  };
+});
+check('normalisation cleans encoding variants', correction.normalized === 'كىتاب 123', JSON.stringify(correction.normalized));
+check('morphology recognises a deeply inflected form', correction.inflected.known === 1, JSON.stringify(correction.inflected));
+check('suggests the right word for a dot confusion', correction.wordSuggestion === 'كىتاب', String(correction.wordSuggestion));
+check('issue span points at the misread word', correction.wordSpan === 'كىتاپ', String(correction.wordSpan));
+check('offers both readings of a non-Uyghur letter', correction.charCandidates.join(',') === 'ھ,ە', correction.charCandidates.join(','));
+check('applying a correction edits only that span', correction.applied === 'بۇ كىتاب هەم ياخشى', String(correction.applied));
+check('correction recorder ships disabled', correction.recorderOff === false);
+
 console.log('\nAI fallback client');
 const ai = await page.evaluate(async () => {
   const mod = await import('/src/ai/index.js');
