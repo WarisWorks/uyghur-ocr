@@ -16,6 +16,7 @@ import {
   FallbackError,
 } from './ai';
 import FileUpload from './components/FileUpload';
+import CorrectionPanel from './components/CorrectionPanel';
 
 function App() {
   // Core states
@@ -958,6 +959,14 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              {/* Local text checks first: they are free, instant and private,
+                  and often remove the reason to escalate at all. */}
+              <CorrectionPanel
+                text={text}
+                darkMode={darkMode}
+                onApply={setText}
+              />
 
               {/* AI fallback. Offered only where the server reports a provider is
                   configured, and never triggered automatically. */}

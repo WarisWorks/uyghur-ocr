@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest';
+import { segment, candidateStems, reattach } from '../morphology';
+
+/** Does any analysis of `word` reduce it to `stem`? */
+const reducesTo = (word, stem) => candidateStems(word).includes(stem);
+
+describe('segment', () => {
+  it('always offers the unanalysed word first', () => {
+    const result = segment('كىتاب');
+    expect(result[0]).toEqual({ stem: 'كىتاب', suffixes: [], depth: 0 });
+  });
+
+  it('handles empty and very short input', () => {
+    expect(segment('')).toEqual([]);
+    expect(segment('ا')).toEqual([{ stem: 'ا', suffixes: [], depth: 0 }]);
+  });
+
+  it('strips the plural suffix', () => {
+    // كىتابلار (books) → كىتاب (book)
+    expect(reducesTo('كىتابلار', 'كىتاب')).toBe(true);
+    // ئۆيلەر (houses) → ئۆي (house), the front-vowel harmony variant
+    expect(reducesTo('ئۆيلەر', 'ئۆي')).toBe(true);
+  });
+
+  it('strips case suffixes', () => {
+    expect(reducesTo('كىتابنى', 'كىتاب')).toBe(true);     // accusative
+    expect(reducesTo('كىتابنىڭ', 'كىتاب')).toBe(true);    // genitive
+    expect(reducesTo('كىتابتا', 'كىتاب')).toBe(true);     // locative
+    expect(reducesTo('كىتابدىن', 'كىتاب')).toBe(true);    // ablative
+    expect(reducesTo('مەكتەپكە', 'مەكتەپ')).toBe(true);   // dative, voiceless variant
+  });
+
+  it('strips possessive suffixes', () => {
+    expect(reducesTo('كىتابىم', 'كىتاب')).toBe(true);     // my book
+    expect(reducesTo('كىتابىمىز', 'كىتاب')).toBe(true);   // our book
+  });
+
+  it('peels stacked suffixes in the documented order', () => {
+    // stem → plural → possessive → case
+    // كىتابلىرىمىزدىن  "from our books"
+    expect(reducesTo('كىتابلىرىمىزدىن', 'كىتاب')).toBe(true);
+  });
+
+  it('records which suffix was removed and at which layer', () => {
+    const analysis = segment('كىتابلار').find((s) => s.stem === 'كىتاب');
+    expect(analysis.suffixes).toHaveLength(1);
+    expect(analysis.suffixes[0]).toMatchObject({ suffix: 'لار', label: 'plural', layer: 'plural' });
+  });
+
+  it('orders analyses shallowest first', () => {
+    const depths = segment('كىتابلىرىمىزدىن').map((s) => s.depth);
+    expect(depths).toEqual([...depths].sort((a, b) => a - b));
+  });
+
+  it('never produces an implausibly short stem', () => {
+    for (const { stem } of segment('كىتابلار')) {
+      expect(stem.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('respects the depth limit', () => {
+    for (const { depth } of segment('كىتابلىرىمىزدىن', { maxDepth: 2 })) {
+      expect(depth).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('can skip derivational suffixes', () => {
+    const withDerivation = segment('ئىشچى');
+    const without = segment('ئىشچى', { includeDerivational: false });
+    expect(withDerivation.length).toBeGreaterThanOrEqual(without.length);
+  });
+
+  it('does not invent an analysis for a word with no recognised suffix', () => {
+    expect(segment('نان')).toEqual([{ stem: 'نان', suffixes: [], depth: 0 }]);
+  });
+
+  it('returns each stem only once, at its shallowest depth', () => {
+    const stems = segment('كىتابلىرىمىزدىن').map((s) => s.stem);
+    expect(new Set(stems).size).toBe(stems.length);
+  });
+});
+
+describe('reattach', () => {
+  it('rebuilds the surface form from a stem and its peeled suffixes', () => {
+    const analysis = segment('كىتابلار').find((s) => s.stem === 'كىتاب');
+    expect(reattach('كىتاب', analysis.suffixes)).toBe('كىتابلار');
+  });
+
+  it('round-trips a multi-suffix word', () => {
+    const word = 'كىتابلىرىمىزدىن';
+    const analysis = segment(word).find((s) => s.stem === 'كىتاب');
+    expect(reattach(analysis.stem, analysis.suffixes)).toBe(word);
+  });
+
+  it('substitutes a corrected stem while keeping the grammar', () => {
+    // This is the property the suggestion engine depends on: fixing the stem
+    // must not strip the inflection off the word.
+    const analysis = segment('كىتاپلار').find((s) => s.stem === 'كىتاپ');
+    expect(reattach('كىتاب', analysis.suffixes)).toBe('كىتابلار');
+  });
+
+  it('returns the stem unchanged when nothing was peeled', () => {
+    expect(reattach('كىتاب', [])).toBe('كىتاب');
+  });
+});

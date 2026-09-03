@@ -1,0 +1,190 @@
+/**
+ * Uyghur suffix segmentation.
+ *
+ * Uyghur is agglutinative: a noun stem takes plural, then possessive, then case
+ * suffixes, and a single stem can surface in dozens of inflected forms. A flat
+ * word list is therefore close to useless on its own — كىتاب (book) also appears
+ * as كىتابلار, كىتابىم, كىتابلىرىمىزدىن and many more, none of which a list of
+ * roots would contain.
+ *
+ * Stripping suffixes before lexicon lookup is what makes a modest root list
+ * cover real text. This module does not attempt full morphological analysis; it
+ * peels recognised suffixes off the end of a word in the documented order and
+ * reports the candidate stems that remain.
+ *
+ * Suffix order (stem → plural → possessive → case) and the harmony variants are
+ * from the Uyghur grammar references listed in `docs/uyghur-references.md`.
+ *
+ * Vowel harmony means most suffixes have a back and a front form, and several
+ * also have voiced/voiceless variants after a voiceless consonant. Both are
+ * listed explicitly rather than derived, because deriving them correctly needs
+ * the stem's vowel inventory, and listing them is auditable by a reader who
+ * speaks the language.
+ */
+
+/**
+ * Case suffixes, outermost in the noun.
+ * @type {Array<{suffixes: string[], label: string}>}
+ */
+export const CASE_SUFFIXES = [
+  { suffixes: ['نىڭ', 'نڭ'], label: 'genitive' },
+  { suffixes: ['نى'], label: 'accusative' },
+  { suffixes: ['غا', 'قا', 'گە', 'كە', 'ا', 'ە'], label: 'dative' },
+  { suffixes: ['دا', 'تا', 'دە', 'تە'], label: 'locative' },
+  { suffixes: ['دىن', 'تىن'], label: 'ablative' },
+  { suffixes: ['دەك', 'تەك'], label: 'similitude' },
+  { suffixes: ['چە'], label: 'equative' },
+];
+
+/**
+ * Possessive suffixes, between plural and case.
+ * @type {Array<{suffixes: string[], label: string}>}
+ */
+export const POSSESSIVE_SUFFIXES = [
+  { suffixes: ['ىمىز', 'ىمىز', 'مىز', 'ۇمىز', 'ۈمىز'], label: '1pl' },
+  { suffixes: ['ىڭلار', 'ىڭلەر', 'ڭلار', 'ڭلەر'], label: '2pl' },
+  { suffixes: ['ىڭىز', 'ڭىز', 'ۇڭىز', 'ۈڭىز'], label: '2sg-formal' },
+  { suffixes: ['ىم', 'م', 'ۇم', 'ۈم'], label: '1sg' },
+  { suffixes: ['ىڭ', 'ڭ', 'ۇڭ', 'ۈڭ'], label: '2sg' },
+  { suffixes: ['لىرى', 'سى', 'ى', 'ئى'], label: '3rd' },
+];
+
+/**
+ * Plural suffixes, innermost of the three.
+ * @type {Array<{suffixes: string[], label: string}>}
+ */
+export const PLURAL_SUFFIXES = [
+  { suffixes: ['لار', 'لەر', 'لىر'], label: 'plural' },
+];
+
+/**
+ * A small set of highly productive derivational suffixes. Kept separate from
+ * inflection because they build new stems rather than inflecting one, so a
+ * result that needs them is a weaker match.
+ * @type {Array<{suffixes: string[], label: string}>}
+ */
+export const DERIVATIONAL_SUFFIXES = [
+  { suffixes: ['چى', 'چى'], label: 'agent' },
+  { suffixes: ['لىق', 'لىك', 'لۇق', 'لۈك'], label: 'adjectival' },
+  { suffixes: ['سىز', 'سىز'], label: 'privative' },
+  { suffixes: ['داش', 'تاش'], label: 'associative' },
+  { suffixes: ['گەن', 'قان', 'كەن', 'غان'], label: 'participle' },
+  { suffixes: ['ىش', 'ش'], label: 'verbal-noun' },
+  { suffixes: ['ماق', 'مەك'], label: 'infinitive' },
+];
+
+/** The inflectional layers, outermost first — the order suffixes are peeled. */
+const LAYERS = [
+  { name: 'case', groups: CASE_SUFFIXES },
+  { name: 'possessive', groups: POSSESSIVE_SUFFIXES },
+  { name: 'plural', groups: PLURAL_SUFFIXES },
+];
+
+/** Stems shorter than this are not plausible Uyghur roots. */
+const MIN_STEM_LENGTH = 2;
+
+/**
+ * @typedef {object} Segmentation
+ * @property {string} stem            the candidate root
+ * @property {Array<{suffix: string, label: string, layer: string}>} suffixes
+ *   peeled outermost-first
+ * @property {number} depth           how many suffixes were removed
+ */
+
+/**
+ * Produce every plausible stem for a word by peeling inflectional suffixes.
+ *
+ * The full word is always the first candidate, since an uninflected word is the
+ * commonest case and should be checked before any analysis is attempted.
+ *
+ * @param {string} word
+ * @param {{includeDerivational?: boolean, maxDepth?: number}} [options]
+ * @returns {Segmentation[]} ordered by increasing depth (shallowest first)
+ */
+export function segment(word, { includeDerivational = true, maxDepth = 4 } = {}) {
+  if (typeof word !== 'string' || word.length < MIN_STEM_LENGTH) {
+    return word ? [{ stem: word, suffixes: [], depth: 0 }] : [];
+  }
+
+  /** @type {Map<string, Segmentation>} */
+  const seen = new Map();
+  const results = [];
+
+  const record = (segmentation) => {
+    // The same stem can be reached by more than one path; keep the shallowest,
+    // which is the analysis a reader would give.
+    const key = segmentation.stem;
+    const existing = seen.get(key);
+    if (existing && existing.depth <= segmentation.depth) return;
+    if (existing) {
+      results.splice(results.indexOf(existing), 1);
+    }
+    seen.set(key, segmentation);
+    results.push(segmentation);
+  };
+
+  record({ stem: word, suffixes: [], depth: 0 });
+
+  /**
+   * Peel from `layerIndex` outward. Each layer may be skipped, because a word
+   * need not carry every layer.
+   */
+  const walk = (current, layerIndex, suffixes) => {
+    if (suffixes.length >= maxDepth) return;
+
+    for (let i = layerIndex; i < LAYERS.length; i++) {
+      const layer = LAYERS[i];
+      for (const group of layer.groups) {
+        for (const suffix of group.suffixes) {
+          if (!current.endsWith(suffix)) continue;
+          const stem = current.slice(0, current.length - suffix.length);
+          if (stem.length < MIN_STEM_LENGTH) continue;
+
+          const next = [...suffixes, { suffix, label: group.label, layer: layer.name }];
+          record({ stem, suffixes: next, depth: next.length });
+          // Continue with the next layer inward, never the same one again.
+          walk(stem, i + 1, next);
+        }
+      }
+    }
+
+    if (includeDerivational) {
+      for (const group of DERIVATIONAL_SUFFIXES) {
+        for (const suffix of group.suffixes) {
+          if (!current.endsWith(suffix)) continue;
+          const stem = current.slice(0, current.length - suffix.length);
+          if (stem.length < MIN_STEM_LENGTH) continue;
+          const next = [...suffixes, { suffix, label: group.label, layer: 'derivational' }];
+          record({ stem, suffixes: next, depth: next.length });
+        }
+      }
+    }
+  };
+
+  walk(word, 0, []);
+
+  return results.sort((a, b) => a.depth - b.depth);
+}
+
+/**
+ * The stems a word could reduce to, shallowest first.
+ * @param {string} word
+ * @returns {string[]}
+ */
+export function candidateStems(word) {
+  return segment(word).map((s) => s.stem);
+}
+
+/**
+ * Rebuild a surface form from a stem and the suffixes that were peeled.
+ * Used to render a suggestion in the same inflected form as the original, so a
+ * correction to a stem does not silently strip the grammar off the word.
+ *
+ * @param {string} stem
+ * @param {Array<{suffix: string}>} suffixes as returned by `segment` (outermost first)
+ * @returns {string}
+ */
+export function reattach(stem, suffixes) {
+  // `segment` peels outermost-first, so reattaching runs in reverse.
+  return [...suffixes].reverse().reduce((word, { suffix }) => word + suffix, stem);
+}

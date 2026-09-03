@@ -90,6 +90,37 @@ for (const [preset, r] of Object.entries(pre.presets)) {
 check('manual rotation is baked into the OCR input', pre.rotated[0] === 300 && pre.rotated[1] === 800, `got ${pre.rotated.join('x')}`);
 check('manual brightness is baked into the OCR input', pre.brightened);
 
+console.log('\ntext correction');
+const correction = await page.evaluate(async () => {
+  const mod = await import('/src/correction/index.js');
+  const { Lexicon } = mod;
+  const lex = new Lexicon(['كىتاب', 'ياخشى', 'مەكتەپ']);
+
+  const clean = mod.normalize('کــىتاب  ١٢٣');
+  const analysis = mod.analyze('بۇ كىتاپ هەم ياخشى', { lexicon: lex });
+  const wordIssue = analysis.issues.find((i) => i.type === 'unknown-word');
+  const charIssue = analysis.issues.find((i) => i.type === 'ambiguous-character');
+
+  return {
+    normalized: clean,
+    inflected: mod.analyze('كىتابلىرىمىزدىن', { lexicon: lex }).stats,
+    wordSuggestion: wordIssue?.suggestions[0]?.text ?? null,
+    wordSpan: wordIssue ? analysis.text.slice(wordIssue.start, wordIssue.end) : null,
+    charCandidates: charIssue?.suggestions.map((s) => s.text) ?? [],
+    applied: wordIssue
+      ? mod.applyCorrections(analysis.text, [{ start: wordIssue.start, end: wordIssue.end, replacement: 'كىتاب' }])
+      : null,
+    recorderOff: (await import('/src/correction/corpus.js')).recorder.enabled,
+  };
+});
+check('normalisation cleans encoding variants', correction.normalized === 'كىتاب 123', JSON.stringify(correction.normalized));
+check('morphology recognises a deeply inflected form', correction.inflected.known === 1, JSON.stringify(correction.inflected));
+check('suggests the right word for a dot confusion', correction.wordSuggestion === 'كىتاب', String(correction.wordSuggestion));
+check('issue span points at the misread word', correction.wordSpan === 'كىتاپ', String(correction.wordSpan));
+check('offers both readings of a non-Uyghur letter', correction.charCandidates.join(',') === 'ھ,ە', correction.charCandidates.join(','));
+check('applying a correction edits only that span', correction.applied === 'بۇ كىتاب هەم ياخشى', String(correction.applied));
+check('correction recorder ships disabled', correction.recorderOff === false);
+
 console.log('\nAI fallback client');
 const ai = await page.evaluate(async () => {
   const mod = await import('/src/ai/index.js');
