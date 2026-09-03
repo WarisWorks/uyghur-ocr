@@ -90,6 +90,58 @@ for (const [preset, r] of Object.entries(pre.presets)) {
 check('manual rotation is baked into the OCR input', pre.rotated[0] === 300 && pre.rotated[1] === 800, `got ${pre.rotated.join('x')}`);
 check('manual brightness is baked into the OCR input', pre.brightened);
 
+console.log('\nbox editor geometry');
+const boxes = await page.evaluate(async () => {
+  const geo = await import('/src/ocr/geometry.js');
+  const docm = await import('/src/ocr/document.js');
+
+  const result = {
+    imageSize: { width: 1200, height: 800 },
+    lines: [{
+      text: 'ئۇيغۇر تىلى',
+      confidence: 80,
+      bbox: { x0: 100, y0: 200, x1: 500, y1: 260 },
+      words: [
+        { text: 'ئۇيغۇر', confidence: 90, bbox: { x0: 320, y0: 200, x1: 500, y1: 260 } },
+        { text: 'تىلى', confidence: 45, bbox: { x0: 100, y0: 200, x1: 300, y1: 260 } },
+      ],
+    }],
+  };
+
+  const doc = docm.fromResult(result);
+  // A realistic container: narrower than the image, so it scales down.
+  const container = { width: 640, height: 360 };
+  const t = geo.fitTransform(doc.imageSize, container);
+
+  // For every word, project its box to the screen, take the visual centre, map
+  // back, and confirm the hit test returns that same word. This is the property
+  // that makes clicking a box actually select the word under the cursor.
+  const roundTrips = docm.allWords(doc).map((word) => {
+    const style = geo.boxToStyle(word.bbox, t);
+    const centre = { x: style.left + style.width / 2, y: style.top + style.height / 2 };
+    const hit = docm.wordAt(doc, geo.pointToImage(centre, t), 4);
+    return hit?.id === word.id;
+  });
+
+  const edited = docm.updateWord(doc, 'w0-1', 'تىللار');
+
+  return {
+    scale: t.scale,
+    allRoundTrip: roundTrips.every(Boolean),
+    boxesOnScreen: docm.allWords(doc).map((w) => geo.boxToStyle(w.bbox, t)),
+    readingOrder: docm.allWords(doc).map((w) => w.text),
+    uncertain: docm.lowConfidenceWords(doc, 70).map((w) => w.text),
+    textAfterEdit: docm.toText(edited),
+    editedCount: docm.stats(edited).edited,
+  };
+});
+check('boxes round-trip screen → image → hit test', boxes.allRoundTrip);
+check('boxes land inside the container', boxes.boxesOnScreen.every((b) => b.left >= 0 && b.top >= 0 && b.width > 0 && b.height > 0), JSON.stringify(boxes.boxesOnScreen));
+check('reading order is preserved for RTL', boxes.readingOrder.join(' ') === 'ئۇيغۇر تىلى', boxes.readingOrder.join(' '));
+check('low-confidence words are identified', boxes.uncertain.join(',') === 'تىلى', boxes.uncertain.join(','));
+check('editing a word regenerates the text', boxes.textAfterEdit === 'ئۇيغۇر تىللار', boxes.textAfterEdit);
+check('edit is counted', boxes.editedCount === 1);
+
 console.log('\ntext correction');
 const correction = await page.evaluate(async () => {
   const mod = await import('/src/correction/index.js');

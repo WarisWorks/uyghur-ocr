@@ -4,7 +4,7 @@ import {
   Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
   Sun, Moon, Volume2, VolumeX, RefreshCw, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
-  Wand2, SlidersHorizontal, Sparkle, AlertTriangle
+  Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText
 } from 'lucide-react';
 import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -17,6 +17,7 @@ import {
 } from './ai';
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
+import BoxEditor from './components/BoxEditor';
 
 function App() {
   // Core states
@@ -55,6 +56,9 @@ function App() {
   const [isTranscribingWithAi, setIsTranscribingWithAi] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [aiResult, setAiResult] = useState(null);
+
+  // Word-level box editor
+  const [showBoxEditor, setShowBoxEditor] = useState(false);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -252,6 +256,7 @@ function App() {
     setOcrResult(null);
     setAiError(null);
     setAiResult(null);
+    setShowBoxEditor(false);
 
     try {
       // 1. Preprocess. This also bakes in the brightness/contrast/rotation the
@@ -422,6 +427,7 @@ function App() {
     setShowPreprocessedPreview(false);
     setAiError(null);
     setAiResult(null);
+    setShowBoxEditor(false);
     setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
   };
 
@@ -918,6 +924,21 @@ function App() {
                   >
                     {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
+                  {/* Word editor. Offered only when the result carries geometry —
+                      an AI transcription has no per-word boxes. */}
+                  {ocrResult?.lines?.length > 0 && preprocessInfo && (
+                    <button
+                      onClick={() => setShowBoxEditor(!showBoxEditor)}
+                      className={`p-2.5 rounded-xl transition-all ${
+                        showBoxEditor
+                          ? 'bg-indigo-500 text-white'
+                          : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                      }`}
+                      title="Edit words on the image"
+                    >
+                      <ScanText className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     onClick={convertScript}
                     className={`p-2.5 rounded-xl transition-all ${darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
@@ -959,6 +980,22 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              {/* Word editor, when open. Keyed on the result so a fresh
+                  recognition remounts it with a clean document rather than
+                  mirroring the prop into state. */}
+              {showBoxEditor && ocrResult && preprocessInfo && (
+                <div className="mb-4">
+                  <BoxEditor
+                    key={`${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
+                    result={ocrResult}
+                    imageUrl={preprocessInfo.dataUrl}
+                    darkMode={darkMode}
+                    onApply={(newText) => { setText(newText); setShowBoxEditor(false); }}
+                    onClose={() => setShowBoxEditor(false)}
+                  />
+                </div>
+              )}
 
               {/* Local text checks first: they are free, instant and private,
                   and often remove the reason to escalate at all. */}
