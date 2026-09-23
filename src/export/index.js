@@ -1,0 +1,168 @@
+/**
+ * Export entry points used by the UI.
+ *
+ * The writers (`pdf.js`, `zip.js`, `groundTruth.js`) are pure and tested in
+ * Node; this module adds the canvas work they need — JPEG encoding for PDF
+ * pages, PNG crops for training lines — and turns the app's page state into
+ * their inputs.
+ */
+
+import { alignText, fromResult, allWords } from '../ocr/document';
+import { hasGeometry } from '../ocr/geometry';
+import { buildSearchablePdf } from './pdf';
+import { buildGroundTruthZip, planGroundTruth } from './groundTruth';
+import { dataUrlToBytes, downloadBlob } from './bytes';
+
+export { downloadBlob } from './bytes';
+export { createZip } from './zip';
+
+/**
+ * @typedef {object} ExportPage
+ * @property {string} image           data URL of the image the boxes refer to
+ * @property {string} text            the user's current text for the page
+ * @property {import('../ocr/types').OcrResult | null} result
+ * @property {import('../ocr/document').OcrDocument | null} [doc]  box-editor edits
+ */
+
+/**
+ * The document for a page, with the user's latest text carried onto the boxes.
+ * @param {ExportPage} page
+ */
+export function pageDocument(page) {
+  const base = page.doc ?? (page.result?.lines?.length ? fromResult(page.result) : null);
+  if (!base || !base.hasGeometry) return null;
+  return alignText(base, page.text ?? '');
+}
+
+/**
+ * Lay plain text over a page when there is no geometry — an AI transcription,
+ * or text typed by hand. Lines are stacked from the top across the full width,
+ * so the PDF is still searchable even though hits land only approximately.
+ *
+ * @param {string} text
+ * @param {{width: number, height: number}} size
+ * @returns {Array<{text: string, bbox: {x0: number, y0: number, x1: number, y1: number}}>}
+ */
+export function layoutPlainText(text, { width, height }) {
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || !width || !height) return [];
+
+  const margin = Math.round(width * 0.05);
+  const lineHeight = Math.max(4, Math.min(height * 0.04, (height * 0.9) / lines.length));
+  return lines.map((line, index) => {
+    const y0 = height * 0.05 + index * lineHeight;
+    return { text: line, bbox: { x0: margin, y0, x1: width - margin, y1: y0 + lineHeight * 0.8 } };
+  });
+}
+
+/**
+ * Build and download a searchable PDF of every page.
+ *
+ * @param {ExportPage[]} pages
+ * @param {{filename?: string, title?: string}} [options]
+ */
+export async function exportSearchablePdf(pages, { filename = 'ocr.pdf', title = 'OCR' } = {}) {
+  const pdfPages = [];
+
+  for (const page of pages) {
+    const jpeg = await encodeJpeg(page.image);
+    const doc = pageDocument(page);
+    const source = doc?.imageSize?.width ? doc.imageSize : { width: jpeg.width, height: jpeg.height };
+    // The JPEG may have been re-encoded at a different size from the image the
+    // boxes were measured on; scale the boxes onto it.
+    const sx = jpeg.width / (source.width || jpeg.width);
+    const sy = jpeg.height / (source.height || jpeg.height);
+
+    const words = doc
+      ? allWords(doc).filter((w) => hasGeometry(w.bbox)).map((w) => ({
+        text: w.text,
+        bbox: { x0: w.bbox.x0 * sx, y0: w.bbox.y0 * sy, x1: w.bbox.x1 * sx, y1: w.bbox.y1 * sy },
+      }))
+      : layoutPlainText(page.text, jpeg);
+
+    pdfPages.push({ image: jpeg, words });
+  }
+
+  const bytes = buildSearchablePdf(pdfPages, { title });
+  downloadBlob(bytes, filename, 'application/pdf');
+  return { pages: pdfPages.length };
+}
+
+/**
+ * Whether any page has the geometry a training export needs.
+ * @param {ExportPage[]} pages
+ */
+export function canExportGroundTruth(pages) {
+  const prepared = pages.map((page) => ({ doc: pageDocument(page), imageSize: page.result?.imageSize }));
+  return planGroundTruth(prepared).length > 0;
+}
+
+/**
+ * Build and download the tesstrain-format ZIP.
+ *
+ * @param {ExportPage[]} pages
+ * @param {{filename?: string, language?: string}} [options]
+ */
+export async function exportGroundTruth(pages, { filename = 'ground-truth.zip', language = 'uig' } = {}) {
+  const prepared = pages.map((page) => ({
+    doc: pageDocument(page),
+    imageSize: page.result?.imageSize,
+  }));
+
+  const images = new Map();
+  const crop = async (pageIndex, box) => {
+    if (!images.has(pageIndex)) images.set(pageIndex, await loadImage(pages[pageIndex].image));
+    return cropPng(images.get(pageIndex), box);
+  };
+
+  const { zip, lines } = await buildGroundTruthZip(prepared, { crop, language });
+  downloadBlob(zip, filename, 'application/zip');
+  return { lines };
+}
+
+// ── Canvas helpers ──────────────────────────────────────────────────────────
+
+/** Re-encode an image as JPEG, capped so a PDF of a long book stays sane. */
+async function encodeJpeg(dataUrl, { maxEdge = 2600, quality = 0.85 } = {}) {
+  const img = await loadImage(dataUrl);
+  const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  // JPEG has no alpha; a transparent PNG would otherwise turn black.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const { bytes } = dataUrlToBytes(canvas.toDataURL('image/jpeg', quality));
+  return { bytes, width, height };
+}
+
+async function cropPng(img, box) {
+  const width = Math.max(1, Math.round(box.x1 - box.x0));
+  const height = Math.max(1, Math.round(box.y1 - box.y0));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, box.x0, box.y0, width, height, 0, 0, width, height);
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png');
+  });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode the page image.'));
+    img.src = src;
+  });
+}

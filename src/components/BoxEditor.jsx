@@ -326,7 +326,10 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
             {counts.edited === 0 ? 'No changes yet' : `${counts.edited} change${counts.edited === 1 ? '' : 's'}`}
           </span>
           <button
-            onClick={() => onApply(toText(commitDraft()))}
+            onClick={() => {
+              const committed = commitDraft();
+              onApply(toText(committed), committed);
+            }}
             className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white"
           >
             <Check className="w-4 h-4" />

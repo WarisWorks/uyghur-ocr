@@ -229,6 +229,42 @@ if (!haveModels) {
   }
 }
 
+console.log('\nPDF input and exports');
+const pdfFlow = await page.evaluate(async () => {
+  // A two-page PDF from the app's own writer, so the check needs no fixture.
+  const canvas = document.createElement('canvas');
+  canvas.width = 600;
+  canvas.height = 800;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 600, 800);
+  const jpeg = canvas.toDataURL('image/jpeg');
+
+  const { buildSearchablePdf } = await import('/src/export/pdf.js');
+  const { dataUrlToBytes } = await import('/src/export/bytes.js');
+  const image = { ...dataUrlToBytes(jpeg), width: 600, height: 800 };
+  const bytes = buildSearchablePdf([
+    { image, words: [{ text: 'ئۇيغۇر', bbox: { x0: 300, y0: 100, x1: 550, y1: 150 } }] },
+    { image, words: [{ text: 'second', bbox: { x0: 50, y0: 100, x1: 250, y1: 150 } }] },
+  ]);
+
+  const { openPdf } = await import('/src/pdf/render.js');
+  try {
+    const pdf = await openPdf(new Blob([bytes], { type: 'application/pdf' }));
+    const page1 = await pdf.renderPage(1);
+    const thumb = await pdf.renderThumbnail(2);
+    await pdf.close();
+    return { ok: true, pages: pdf.pageCount, page1: page1.startsWith('data:image/jpeg'), thumb: thumb.startsWith('data:image/jpeg') };
+  } catch (e) {
+    return { ok: false, error: String(e).slice(0, 200) };
+  }
+});
+check('a PDF opens in the browser build of pdf.js', pdfFlow.ok, pdfFlow.error);
+if (pdfFlow.ok) {
+  check('every page is counted', pdfFlow.pages === 2, String(pdfFlow.pages));
+  check('pages render at OCR resolution and as thumbnails', pdfFlow.page1 && pdfFlow.thumb);
+}
+
 await browser.close();
 console.log(failures.length ? `\n${failures.length} check(s) failed\n` : '\nAll checks passed\n');
 process.exit(failures.length ? 1 : 0);

@@ -172,6 +172,29 @@ describe('POST /api/ocr-fallback', () => {
     expect(results.filter((s) => s === 429).length).toBe(2);
   });
 
+  it('enforces the daily quota and reports what is left', async () => {
+    process.env.OCR_FALLBACK_DAILY_LIMIT = '2';
+    try {
+      const first = await (await post({ image: TINY_PNG })).json();
+      expect(first.quota).toMatchObject({ limit: 2, remaining: 1 });
+
+      // A malformed request does not spend the allowance.
+      expect((await post({})).status).toBe(400);
+
+      expect((await post({ image: TINY_PNG })).status).toBe(200);
+      const refused = await post({ image: TINY_PNG });
+      expect(refused.status).toBe(429);
+      const body = await refused.json();
+      expect(body.code).toBe('quota_exceeded');
+      expect(body.quota.remaining).toBe(0);
+
+      const probe = await (await fetch(baseUrl)).json();
+      expect(probe.quota).toMatchObject({ limit: 2, remaining: 0 });
+    } finally {
+      delete process.env.OCR_FALLBACK_DAILY_LIMIT;
+    }
+  });
+
   it('redacts the API key if a provider error message contains it', async () => {
     // A provider or SDK may include request context — including the key — in an
     // error message. The handler scrubs it unconditionally on the way out.

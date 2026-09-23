@@ -258,3 +258,85 @@ function containsPoint(box, point, padding) {
 function areaOf(box) {
   return Math.abs(box.x1 - box.x0) * Math.abs(box.y1 - box.y0);
 }
+
+/**
+ * Bring the document's words into line with text the user has since edited.
+ *
+ * Exports that need geometry — the searchable PDF, the training-data ZIP — are
+ * built from the document, but the user's corrections often happen in the text
+ * box rather than in the box editor. This carries those corrections back onto
+ * the boxes wherever the correspondence is unambiguous:
+ *
+ *   - Same number of lines, same number of words in a line: word by word.
+ *   - Same number of lines, different word count: the line's text replaces the
+ *     line as a single span over the line box. Search still lands on the right
+ *     line; it just cannot land on the right word.
+ *   - Same total number of words, lines re-broken: word by word in order.
+ *   - Anything else: the recognised words stand. Wrong placement is worse than
+ *     slightly stale text.
+ *
+ * @param {OcrDocument} doc
+ * @param {string} text
+ * @returns {OcrDocument}
+ */
+export function alignText(doc, text) {
+  if (!doc?.lines?.length || typeof text !== 'string') return doc;
+  if (text === toText(doc)) return doc;
+
+  const docLines = doc.lines.filter((line) => line.words.length > 0);
+  const textLines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+
+  if (textLines.length === docLines.length) {
+    const replaced = new Map();
+    docLines.forEach((line, index) => {
+      const tokens = textLines[index].split(/\s+/);
+      if (tokens.length === line.words.length) {
+        replaced.set(line.id, line.words.map((word, i) => withWordText(word, tokens[i])));
+      } else {
+        replaced.set(line.id, [{
+          id: `${line.id}-span`,
+          text: textLines[index],
+          originalText: line.words.map((w) => w.originalText).join(' '),
+          confidence: line.confidence,
+          bbox: line.bbox,
+          edited: true,
+        }]);
+      }
+    });
+    return {
+      ...doc,
+      lines: doc.lines.map((line) => (replaced.has(line.id) ? { ...line, words: replaced.get(line.id) } : line)),
+    };
+  }
+
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const words = allWords(doc);
+  if (tokens.length === words.length) {
+    let cursor = 0;
+    return mapWords(doc, (word) => withWordText(word, tokens[cursor++]));
+  }
+
+  return doc;
+}
+
+/**
+ * Each line as one text span with its box, in reading order — the unit the
+ * training-data export works in.
+ *
+ * @param {OcrDocument} doc
+ * @returns {Array<{id: string, text: string, bbox: import('./geometry').Box}>}
+ */
+export function lineSpans(doc) {
+  return (doc?.lines ?? [])
+    .map((line) => ({
+      id: line.id,
+      text: line.words.map((word) => word.text).filter(Boolean).join(' ').trim(),
+      bbox: line.bbox,
+    }))
+    .filter((span) => span.text && hasGeometry(span.bbox));
+}
+
+/** @private */
+function withWordText(word, text) {
+  return { ...word, text, edited: text !== word.originalText };
+}

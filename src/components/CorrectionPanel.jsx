@@ -1,6 +1,18 @@
-import { useMemo, useState } from 'react';
-import { SpellCheck, Check, X, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
-import { analyze, normalize, applyCorrections } from '../correction';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  SpellCheck, Check, X, Sparkles, ChevronDown, ChevronUp, BookPlus, BookOpen, Download, Trash2,
+} from 'lucide-react';
+import { analyze, normalize, applyCorrections, userDictionary } from '../correction';
+import { downloadBlob } from '../export/bytes';
+
+/** Re-render when the personal dictionary changes; its size is the version. */
+function useDictionarySize() {
+  return useSyncExternalStore(
+    (listener) => userDictionary.subscribe(listener),
+    () => userDictionary.size,
+    () => 0,
+  );
+}
 
 /**
  * Non-destructive correction panel.
@@ -8,20 +20,28 @@ import { analyze, normalize, applyCorrections } from '../correction';
  * Shows what the correction engine found and lets the user accept individual
  * suggestions. Nothing is applied without a click — see `correction/suggest.js`
  * for why that restraint matters given the size of the bundled lexicon.
+ *
+ * Every accepted suggestion, and every word the user marks as correct, goes
+ * into the personal dictionary (`correction/userDictionary.js`), so the same
+ * word is not flagged again and ranks first next time.
  */
 export default function CorrectionPanel({ text, darkMode, onApply }) {
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(() => new Set());
+  const dictionarySize = useDictionarySize();
 
   // Analysis is pure and reasonably cheap, but it runs over every word, so it
-  // is recomputed only when the text actually changes.
-  const analysis = useMemo(() => analyze(text), [text]);
+  // is recomputed only when the text — or what the lexicon knows — changes.
+  // `dictionarySize` is not read inside: it stands in for the lexicon, which
+  // the personal dictionary mutates in place.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const analysis = useMemo(() => analyze(text), [text, dictionarySize]);
 
   const visibleIssues = analysis.issues.filter((issue) => !dismissed.has(issueKey(issue)));
   const normalizationCount = analysis.normalizations.reduce((sum, n) => sum + n.count, 0);
   const hasAnything = normalizationCount > 0 || visibleIssues.length > 0;
 
-  if (!hasAnything) return null;
+  if (!hasAnything && dictionarySize === 0) return null;
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
@@ -33,6 +53,12 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
     onApply(applyCorrections(analysis.text, [
       { start: issue.start, end: issue.end, replacement: suggestion.text },
     ]));
+    if (issue.type === 'unknown-word') userDictionary.learn(suggestion.text);
+  };
+
+  // The flagged word is right; the seed lexicon just does not know it.
+  const acceptAsWord = (issue) => {
+    userDictionary.learn(issue.original);
   };
 
   const dismiss = (issue) => {
@@ -54,6 +80,7 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
             {normalizationCount > 0 && `${normalizationCount} cleanup${normalizationCount === 1 ? '' : 's'}`}
             {normalizationCount > 0 && visibleIssues.length > 0 && ' · '}
             {visibleIssues.length > 0 && `${visibleIssues.length} suggestion${visibleIssues.length === 1 ? '' : 's'}`}
+            {!hasAnything && 'No issues found'}
           </span>
         </span>
         {expanded ? <ChevronUp className={`w-4 h-4 ${mutedClass}`} /> : <ChevronDown className={`w-4 h-4 ${mutedClass}`} />}
@@ -122,13 +149,24 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
                         <p className={`mt-1 text-[11px] ${mutedClass}`}>{issue.note}</p>
                       )}
                     </div>
-                    <button
-                      onClick={() => dismiss(issue)}
-                      className={`p-1.5 rounded-lg shrink-0 ${mutedClass} hover:text-red-400`}
-                      title="Ignore"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {issue.type === 'unknown-word' && (
+                        <button
+                          onClick={() => acceptAsWord(issue)}
+                          className={`p-1.5 rounded-lg ${mutedClass} hover:text-green-400`}
+                          title="This word is correct — add it to my dictionary"
+                        >
+                          <BookPlus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => dismiss(issue)}
+                        className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
+                        title="Ignore"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -162,6 +200,41 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
             The bundled Uyghur word list is a small starter set, so a word being flagged
             does not mean it is wrong. Nothing changes unless you choose it.
           </p>
+
+          {/* Personal dictionary: what has been learned, and the controls to
+              inspect or forget it. Words only, kept in this browser. */}
+          <div className={`flex items-center justify-between gap-3 flex-wrap rounded-lg px-3 py-2 text-xs ${
+            darkMode ? 'bg-white/5' : 'bg-white border border-slate-200'
+          }`}>
+            <span className={`flex items-center gap-2 ${mutedClass}`}>
+              <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
+              <span>
+                <span className="uyghur-text">شەخسىي لۇغەت</span>
+                {' · '}
+                {dictionarySize} learned word{dictionarySize === 1 ? '' : 's'}
+              </span>
+            </span>
+            {dictionarySize > 0 && (
+              <span className="flex items-center gap-1">
+                <button
+                  onClick={() => downloadBlob(userDictionary.export(), 'uyghur-ocr-dictionary.txt', 'text/plain;charset=utf-8')}
+                  className={`p-1.5 rounded-lg ${mutedClass} hover:text-indigo-400`}
+                  title="Download my dictionary (one word per line)"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    if (window.confirm('Forget every learned word?')) userDictionary.clear();
+                  }}
+                  className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
+                  title="Forget all learned words"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>

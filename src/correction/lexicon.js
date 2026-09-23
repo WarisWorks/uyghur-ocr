@@ -29,8 +29,32 @@ export class Lexicon {
     /** Index from word length to the words of that length. */
     this.byLength = new Map();
     this.name = meta.name ?? 'lexicon';
+    /** Words the user has confirmed; ranked ahead at equal similarity. */
+    this.preferred = new Set();
 
     for (const word of words) this.add(word);
+  }
+
+  /** @param {string} word */
+  remove(word) {
+    if (!this.words.delete(word)) return false;
+    const bucket = this.byLength.get(word.length);
+    if (bucket) {
+      const index = bucket.indexOf(word);
+      if (index !== -1) bucket.splice(index, 1);
+    }
+    this.preferred.delete(word);
+    return true;
+  }
+
+  /** Mark a word as preferred when ranking suggestions. @param {string} word */
+  prefer(word) {
+    if (typeof word === 'string' && word.trim()) this.preferred.add(word.trim());
+  }
+
+  /** @param {string} word */
+  isPreferred(word) {
+    return this.preferred.has(word);
   }
 
   /** @param {string} word */
@@ -135,8 +159,30 @@ let defaultLexicon = null;
 export function getLexicon() {
   if (!defaultLexicon) {
     defaultLexicon = new Lexicon([...SEED_ROOTS, ...SEED_EXCEPTIONS], { name: 'seed' });
+    runInitializers(defaultLexicon);
   }
   return defaultLexicon;
+}
+
+/** Callbacks run on every newly built default lexicon. */
+const initializers = new Set();
+
+/**
+ * Register a callback that extends each new default lexicon — how the personal
+ * dictionary survives `loadLexicon` and `resetLexicon` without this module
+ * having to know about it.
+ *
+ * @param {(lexicon: Lexicon) => void} fn
+ * @returns {() => void} unregister
+ */
+export function addLexiconInitializer(fn) {
+  initializers.add(fn);
+  if (defaultLexicon) fn(defaultLexicon);
+  return () => initializers.delete(fn);
+}
+
+function runInitializers(lexicon) {
+  for (const fn of initializers) fn(lexicon);
 }
 
 /**
@@ -153,6 +199,7 @@ export function getLexicon() {
 export function loadLexicon(words, { name = 'custom', includeSeed = true } = {}) {
   const combined = includeSeed ? [...SEED_ROOTS, ...SEED_EXCEPTIONS, ...words] : words;
   defaultLexicon = new Lexicon(combined, { name });
+  runInitializers(defaultLexicon);
   return defaultLexicon;
 }
 

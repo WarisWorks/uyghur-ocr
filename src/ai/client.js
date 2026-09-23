@@ -22,6 +22,12 @@ let availabilityPromise = null;
  * @property {string|null} provider
  * @property {string|null} label
  * @property {string|null} model
+ * @property {Quota|null} quota
+ *
+ * @typedef {object} Quota
+ * @property {number|null} limit      per-day allowance, null when unlimited
+ * @property {number|null} remaining
+ * @property {string} resetAt         ISO time the allowance resets
  */
 
 /**
@@ -54,6 +60,7 @@ export function getFallbackAvailability({ force = false } = {}) {
         provider: data.provider ?? null,
         label: data.label ?? null,
         model: data.model ?? null,
+        quota: data.quota ?? null,
       };
     } catch {
       return unavailable();
@@ -64,7 +71,7 @@ export function getFallbackAvailability({ force = false } = {}) {
 }
 
 function unavailable() {
-  return { available: false, provider: null, label: null, model: null };
+  return { available: false, provider: null, label: null, model: null, quota: null };
 }
 
 /**
@@ -102,6 +109,7 @@ export async function transcribeWithVisionModel({ image, language = 'uig', hint,
       data?.code ?? 'provider_error',
       response.status,
       data?.retryAfterSeconds,
+      data?.quota ?? null,
     );
   }
 
@@ -121,6 +129,7 @@ export async function transcribeWithVisionModel({ image, language = 'uig', hint,
     durationMs: data.durationMs ?? Date.now() - started,
     imageSize: { width: 0, height: 0 },
     preprocessSteps: [],
+    quota: data.quota ?? null,
   };
 }
 
@@ -134,11 +143,12 @@ async function readJson(response) {
 
 /** Error carrying the server's machine-readable code, for targeted UI copy. */
 export class FallbackError extends Error {
-  constructor(message, code = 'provider_error', status = 0, retryAfterSeconds = 0) {
+  constructor(message, code = 'provider_error', status = 0, retryAfterSeconds = 0, quota = null) {
     super(message);
     this.name = 'FallbackError';
     this.code = code;
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.quota = quota;
   }
 }
