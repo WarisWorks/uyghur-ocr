@@ -16,9 +16,10 @@
 
 export { normalize, describeNormalization, findAmbiguousCharacters } from './normalize';
 export { analyze, suggestFor, applyCorrections, applyTopSuggestions } from './suggest';
-export { Lexicon, getLexicon, loadLexicon, resetLexicon } from './lexicon';
+export { Lexicon, getLexicon, loadLexicon, resetLexicon, addLexiconInitializer } from './lexicon';
 export { segment, candidateStems, reattach } from './morphology';
 export { tokenize, words, applyEdits, isArabicScript, isNumeric } from './tokenize';
 export { editDistance, similarity } from './distance';
 export { CONFUSION_GROUPS, substitutionCost, areConfusable, explainDifference } from './confusions';
 export { CorrectionRecorder, recorder } from './corpus';
+export { UserDictionary, userDictionary } from './userDictionary';

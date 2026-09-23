@@ -21,14 +21,19 @@
 
 import { selectProvider, describeAvailability } from './_lib/providers/index.js';
 import { validateRequest, MAX_IMAGE_BYTES } from './_lib/validate.js';
-import { rateLimit, clientKey } from './_lib/ratelimit.js';
+import { rateLimit, clientKey, dailyQuota } from './_lib/ratelimit.js';
 
 /** Providers can be slow on a dense page; give them room but not forever. */
 const TIMEOUT_MS = 90_000;
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    return json(res, 200, describeAvailability(process.env));
+    const availability = describeAvailability(process.env);
+    return json(res, 200, {
+      ...availability,
+      // Only meaningful when the feature is on; a peek, never a spend.
+      quota: availability.available ? publicQuota(dailyQuota(clientKey(req.headers), { env: process.env })) : null,
+    });
   }
 
   if (req.method !== 'POST') {
@@ -36,7 +41,8 @@ export default async function handler(req, res) {
     return json(res, 405, { error: 'Method not allowed.', code: 'method_not_allowed' });
   }
 
-  const limit = rateLimit(clientKey(req.headers));
+  const client = clientKey(req.headers);
+  const limit = rateLimit(client);
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSeconds));
     return json(res, 429, {
@@ -62,6 +68,19 @@ export default async function handler(req, res) {
     return json(res, validated.error.status, { error: validated.error.message, code: validated.error.code });
   }
 
+  // Spent only once the request is known to be valid, so a malformed upload
+  // does not eat into the user's allowance.
+  const quota = dailyQuota(client, { env: process.env, consume: true });
+  if (!quota.allowed) {
+    return json(res, 429, {
+      error: quota.exhausted === 'global'
+        ? 'The AI reading service has reached its limit for today. Please try again tomorrow.'
+        : 'You have used today\'s AI readings. The allowance resets at midnight UTC.',
+      code: 'quota_exceeded',
+      quota: publicQuota(quota),
+    });
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
@@ -79,6 +98,7 @@ export default async function handler(req, res) {
       model: result.model,
       durationMs: Date.now() - started,
       usage: result.usage ?? null,
+      quota: publicQuota(quota),
     });
   } catch (error) {
     return json(res, statusFor(error), {
@@ -90,6 +110,11 @@ export default async function handler(req, res) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The quota fields a client may see. */
+function publicQuota(quota) {
+  return { limit: quota.limit, remaining: quota.remaining, resetAt: quota.resetAt };
 }
 
 /**

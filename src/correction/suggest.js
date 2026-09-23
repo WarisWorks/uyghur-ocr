@@ -26,6 +26,13 @@ import { applyEdits, isArabicScript, isNumeric, tokenize } from './tokenize';
  */
 const MIN_SIMILARITY = 0.6;
 
+/**
+ * Ranking bonus for words in the user's personal dictionary. Small enough that
+ * a clearly closer seed word still wins; large enough to break the frequent
+ * near-ties between single-substitution candidates.
+ */
+const PREFERRED_BONUS = 0.05;
+
 /** Words shorter than this produce too many equally-plausible neighbours. */
 const MIN_WORD_LENGTH = 3;
 
@@ -172,9 +179,23 @@ export function suggestFor(word, lexicon = getLexicon()) {
     }
   }
 
+  // A word the user has confirmed before is the better guess for their
+  // documents; it wins ties and near-ties against seed words.
+  const rank = (suggestion) => suggestion.similarity + (suggestion.preferred ? PREFERRED_BONUS : 0);
+  for (const suggestion of found.values()) {
+    if (lexicon.isPreferred?.(suggestion.text) || lexicon.isPreferred?.(stemOf(suggestion.text, lexicon))) {
+      suggestion.preferred = true;
+    }
+  }
+
   return [...found.values()]
-    .sort((a, b) => b.similarity - a.similarity || a.text.localeCompare(b.text))
+    .sort((a, b) => rank(b) - rank(a) || a.text.localeCompare(b.text))
     .slice(0, 5);
+}
+
+/** The stem a known surface form was recognised through, if any. */
+function stemOf(word, lexicon) {
+  return lexicon.analyze?.(word)?.stem ?? word;
 }
 
 /**

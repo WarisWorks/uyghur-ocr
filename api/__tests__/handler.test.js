@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { normalizeOutput, redactSecrets } from '../ocr-fallback.js';
-import { rateLimit, resetRateLimit, clientKey } from '../_lib/ratelimit.js';
+import {
+  rateLimit, resetRateLimit, clientKey, dailyQuota, quotaLimits, DEFAULT_DAILY_LIMIT,
+} from '../_lib/ratelimit.js';
 
 describe('normalizeOutput', () => {
   it('trims surrounding whitespace', () => {
@@ -121,5 +123,46 @@ describe('redactSecrets', () => {
     } finally {
       delete process.env.TEST_SHORT_API_KEY;
     }
+  });
+});
+
+describe('dailyQuota', () => {
+  beforeEach(() => resetRateLimit());
+
+  const noon = Date.parse('2026-03-10T12:00:00Z');
+
+  it('allows up to the per-client limit, then refuses until the next UTC day', () => {
+    const env = { OCR_FALLBACK_DAILY_LIMIT: '2' };
+    expect(dailyQuota('a', { env, consume: true, now: noon }).remaining).toBe(1);
+    expect(dailyQuota('a', { env, consume: true, now: noon }).remaining).toBe(0);
+    const refused = dailyQuota('a', { env, consume: true, now: noon });
+    expect(refused.allowed).toBe(false);
+    expect(refused.exhausted).toBe('client');
+    expect(refused.resetAt).toBe('2026-03-11T00:00:00.000Z');
+
+    const tomorrow = Date.parse('2026-03-11T00:00:01Z');
+    expect(dailyQuota('a', { env, consume: true, now: tomorrow }).allowed).toBe(true);
+  });
+
+  it('only spends when asked to', () => {
+    const env = { OCR_FALLBACK_DAILY_LIMIT: '1' };
+    dailyQuota('a', { env, now: noon });
+    dailyQuota('a', { env, now: noon });
+    expect(dailyQuota('a', { env, consume: true, now: noon }).allowed).toBe(true);
+  });
+
+  it('enforces a ceiling across all clients', () => {
+    const env = { OCR_FALLBACK_DAILY_LIMIT: '10', OCR_FALLBACK_GLOBAL_DAILY_LIMIT: '2' };
+    dailyQuota('a', { env, consume: true, now: noon });
+    dailyQuota('b', { env, consume: true, now: noon });
+    const refused = dailyQuota('c', { env, consume: true, now: noon });
+    expect(refused.allowed).toBe(false);
+    expect(refused.exhausted).toBe('global');
+  });
+
+  it('treats 0 as unlimited and ignores nonsense values', () => {
+    expect(quotaLimits({ OCR_FALLBACK_DAILY_LIMIT: '0' }).perClient).toBe(0);
+    expect(dailyQuota('a', { env: { OCR_FALLBACK_DAILY_LIMIT: '0' }, consume: true }).remaining).toBeNull();
+    expect(quotaLimits({ OCR_FALLBACK_DAILY_LIMIT: 'lots' }).perClient).toBe(DEFAULT_DAILY_LIMIT);
   });
 });

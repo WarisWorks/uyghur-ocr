@@ -39,10 +39,15 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
   };
 
   const { getRootProps, isDragActive } = useDropzone({
-    multiple: false,
+    // Several images become several pages; a PDF becomes one page per sheet.
+    multiple: true,
     noClick: true,
+    // The upload card around this also accepts drops; without this a drop
+    // here would be handled twice.
+    noDragEventsBubbling: true,
     accept: {
-      'image/*': ['.png', '.jpg', '.jpeg', '.webp']
+      'image/*': ['.png', '.jpg', '.jpeg', '.webp'],
+      'application/pdf': ['.pdf'],
     },
     onDrop: handleFileChange,
     onDropRejected: (error) => {
@@ -61,7 +66,8 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
           ref={fileInputRef}
           id="file-upload-handle"
           type="file"
-          accept="image/*"
+          accept="image/*,application/pdf"
+          multiple
           onChange={(e) => handleFileChange(Array.from(e.target.files || []))}
           className="hidden"
         />
@@ -79,7 +85,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
             "relative z-20 mt-2 font-sans text-sm",
             darkMode ? "text-neutral-400" : "text-neutral-500"
           )}>
-            PNG, JPG, JPEG, WebP • Ctrl+V to paste
+            PNG, JPG, WebP, PDF • multiple pages • Ctrl+V to paste
           </p>
           <div className="relative mx-auto mt-8 w-full max-w-xl">
             {files.length > 0 &&

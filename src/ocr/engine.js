@@ -13,6 +13,7 @@
 
 import { createWorker, PSM } from 'tesseract.js';
 import { assetPaths } from './assets';
+import { analyzeLayout, directionFor } from './layout';
 
 /**
  * Page segmentation modes worth exposing.
@@ -24,6 +25,11 @@ import { assetPaths } from './assets';
  */
 export const SEGMENTATION_MODES = [
   { id: 'auto', psm: PSM.AUTO, label: 'Page', hint: 'Full layout analysis (default)' },
+  // Same Tesseract mode as `auto`, but reading order is rebuilt from geometry
+  // afterwards so columns read in script order — right to left for Uyghur.
+  // Opt-in rather than automatic: a table also has gutters, and reading a table
+  // column by column is worse than Tesseract's row order.
+  { id: 'columns', psm: PSM.AUTO, label: 'Columns', hint: 'Newspapers and books — columns read in script order' },
   { id: 'block', psm: PSM.SINGLE_BLOCK, label: 'Block', hint: 'One uniform block of text' },
   { id: 'line', psm: PSM.SINGLE_LINE, label: 'Line', hint: 'A single line — signs, captions' },
   { id: 'word', psm: PSM.SINGLE_WORD, label: 'Word', hint: 'A single word' },
@@ -125,8 +131,13 @@ export async function recognize(image, {
     { text: true, blocks: true, hocr: false, tsv: false, pdf },
   );
 
+  const normalized = applyReadingOrder(normalize(data), {
+    mode: segmentation.id,
+    direction: directionFor(language),
+  });
+
   return {
-    ...normalize(data),
+    ...normalized,
     language,
     source: 'tesseract',
     mode: segmentation.id,
@@ -189,6 +200,25 @@ export function normalize(data) {
     ),
     lines,
   };
+}
+
+/**
+ * Rebuild reading order from geometry when the page has several columns.
+ *
+ * Only the `columns` mode is touched — see SEGMENTATION_MODES for why this is
+ * opt-in. A page that turns out to have a single column keeps Tesseract's own
+ * text, which carries its paragraph decisions.
+ *
+ * @param {{text: string, confidence: number, lines: import('./types').OcrLine[]}} result
+ * @param {{mode: string, direction: 'rtl'|'ltr'}} options
+ */
+export function applyReadingOrder(result, { mode, direction }) {
+  if (mode !== 'columns') return result;
+
+  const layout = analyzeLayout(result.lines, { direction });
+  if (layout.columns < 2) return { ...result, columns: 1 };
+
+  return { ...result, text: layout.text, lines: layout.lines, columns: layout.columns };
 }
 
 function toBox(bbox) {

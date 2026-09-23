@@ -6,12 +6,14 @@
  */
 
 import { toRaster, toDataUrl } from './canvas';
-import { runPipeline, PRESETS } from './pipeline';
+import { PRESETS } from './pipeline';
+import { runPipelineOffThread } from './offthread';
 
 export { PRESETS, runPipeline, resolvePreset, upscaleFactor } from './pipeline';
 export { analyze } from './analyze';
 export { estimateSkew, deskew } from './deskew';
 export { toRaster, toDataUrl, toBlob, downscaleToDataUrl, getDimensions } from './canvas';
+export { runPipelineOffThread } from './offthread';
 export { createRaster, rasterFromGray, toGrayArray } from './raster';
 
 /**
@@ -30,13 +32,16 @@ export const PRESET_LABELS = {
 /**
  * Preprocess an image source and return a data URL ready for the OCR engine.
  *
+ * Decoding and encoding need a canvas and stay on the main thread; the
+ * pipeline itself — the expensive part — runs in a Web Worker when available.
+ *
  * @param {string | Blob} source
  * @param {import('./pipeline').PreprocessOptions} [options]
  * @returns {Promise<{dataUrl: string, steps: string[], stats: import('./analyze').ImageStats, skewAngle: number, preset: string, width: number, height: number}>}
  */
 export async function preprocessImage(source, options = {}) {
   const raster = await toRaster(source);
-  const result = runPipeline(raster, options);
+  const result = await runPipelineOffThread(raster, options);
   return {
     dataUrl: toDataUrl(result.image, { type: 'image/png' }),
     steps: result.steps,

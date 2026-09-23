@@ -1,30 +1,89 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
-  Upload, Camera, FileText, Copy, Download, Loader2, X, CheckCircle,
+  Upload, FileText, Copy, Loader2, X, CheckCircle,
   Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
-  Sun, Moon, Volume2, VolumeX, RefreshCw, Keyboard, Trash2,
+  Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
-  Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText
+  Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
+  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown,
 } from 'lucide-react';
-import { ulyToArabic, arabicToUly, detectScript } from './utils/scriptConverter';
+import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
 import { recognize, terminateWorker, SEGMENTATION_MODES } from './ocr/engine';
+import { allWords } from './ocr/document';
 import {
   transcribeWithVisionModel,
   getFallbackAvailability,
   shouldSuggestFallback,
   FallbackError,
 } from './ai';
+import { userDictionary } from './correction';
+import { openPdf, isPdfFile } from './pdf/render';
+import { exportSearchablePdf, exportGroundTruth, downloadBlob } from './export';
+import {
+  loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
+} from './storage/history';
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
 import BoxEditor from './components/BoxEditor';
+import PageStrip from './components/PageStrip';
+import ScriptSwitch from './components/ScriptSwitch';
+import ExportMenu from './components/ExportMenu';
+
+/** Separator between pages in whole-document text exports. */
+const PAGE_BREAK = '\n\n';
+
+const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
+  ? crypto.randomUUID()
+  : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+/**
+ * One page of the current document. A single photo is a one-page document; a
+ * PDF or several images are many. Everything recognition produces lives on
+ * the page it came from, so paging back and forth never loses work.
+ *
+ * @typedef {object} Page
+ * @property {string} id
+ * @property {string} name
+ * @property {string|null} image          data URL; null until a PDF page is rendered
+ * @property {(() => Promise<string>)|null} render  lazy renderer for PDF pages
+ * @property {string|null} thumb
+ * @property {string} text
+ * @property {object|null} ocrResult
+ * @property {object|null} preprocessInfo
+ * @property {number|null} confidence
+ * @property {object|null} aiResult
+ * @property {object|null} doc            box-editor document, once edited
+ */
+
+function makePage(fields) {
+  return {
+    id: newId(),
+    name: '',
+    image: null,
+    render: null,
+    thumb: null,
+    text: '',
+    ocrResult: null,
+    preprocessInfo: null,
+    confidence: null,
+    aiResult: null,
+    doc: null,
+    ...fields,
+  };
+}
 
 function App() {
-  // Core states
-  const [image, setImage] = useState(null);
-  const [text, setText] = useState('');
+  // Document state: pages, and which one is on screen.
+  const [pages, setPages] = useState([]);
+  const [activePage, setActivePage] = useState(0);
+  const [documentId, setDocumentId] = useState(null);
+  const [documentName, setDocumentName] = useState('');
+  const [isLoadingInput, setIsLoadingInput] = useState(false);
+  const [inputError, setInputError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [batch, setBatch] = useState(null); // {current, total} while reading every page
   const [copied, setCopied] = useState(false);
   const [language, setLanguage] = useState('uig');
 
@@ -32,6 +91,7 @@ function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -41,29 +101,53 @@ function App() {
     rotation: 0
   });
   const [showImageTools, setShowImageTools] = useState(false);
-  const [confidence, setConfidence] = useState(null);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
 
   // Preprocessing + segmentation controls
   const [preprocessPreset, setPreprocessPreset] = useState('auto');
   const [segmentationMode, setSegmentationMode] = useState('auto');
-  const [preprocessInfo, setPreprocessInfo] = useState(null);
   const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
-  const [ocrResult, setOcrResult] = useState(null);
 
   // AI fallback. Never invoked automatically — sending an image to a provider
   // is a deliberate act by the user, so it is always behind a button press.
   const [aiAvailability, setAiAvailability] = useState(null);
   const [isTranscribingWithAi, setIsTranscribingWithAi] = useState(false);
   const [aiError, setAiError] = useState(null);
-  const [aiResult, setAiResult] = useState(null);
+  const [aiQuota, setAiQuota] = useState(null);
 
   // Word-level box editor
   const [showBoxEditor, setShowBoxEditor] = useState(false);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+  const historyImportRef = useRef(null);
   const dropZoneRef = useRef(null);
   const mainContentRef = useRef(null);
+  /** Open PDFs, closed when the document is cleared. */
+  const openPdfsRef = useRef([]);
+  /** Latest pages, for async work that outlives the render it started in. */
+  const pagesRef = useRef(pages);
+  useEffect(() => { pagesRef.current = pages; }, [pages]);
+
+  // The page on screen, and its fields under their old names so the result
+  // card reads exactly as before.
+  const page = pages[activePage] ?? null;
+  const image = page?.image ?? null;
+  const text = page?.text ?? '';
+  const ocrResult = page?.ocrResult ?? null;
+  const preprocessInfo = page?.preprocessInfo ?? null;
+  const confidence = page?.confidence ?? null;
+  const aiResult = page?.aiResult ?? null;
+  const hasDocument = pages.length > 0;
+  const isMultiPage = pages.length > 1;
+
+  const patchPage = useCallback((index, patch) => {
+    setPages((prev) => prev.map((p, i) => (
+      i === index ? { ...p, ...(typeof patch === 'function' ? patch(p) : patch) } : p
+    )));
+  }, []);
+
+  const setText = useCallback((value) => patchPage(activePage, { text: value }), [activePage, patchPage]);
 
   const scrollToContent = () => {
     mainContentRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -77,16 +161,15 @@ function App() {
     { code: 'tur', name: 'تۈركچە', nameEn: 'Turkish' },
   ];
 
-  // Load history from localStorage
+  // Load history (migrating the old localStorage copy on first run) and theme.
   useEffect(() => {
-    const savedHistory = localStorage.getItem('ocrHistory');
-    if (savedHistory) {
-      setHistory(JSON.parse(savedHistory));
-    }
+    let cancelled = false;
+    loadHistory().then((items) => { if (!cancelled) setHistory(items); });
     const savedTheme = localStorage.getItem('theme');
     if (savedTheme) {
       setDarkMode(savedTheme === 'dark');
     }
+    return () => { cancelled = true; };
   }, []);
 
   // Ask the server once whether an AI fallback is configured, so the button is
@@ -94,28 +177,89 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     getFallbackAvailability().then((info) => {
-      if (!cancelled) setAiAvailability(info);
+      if (cancelled) return;
+      setAiAvailability(info);
+      setAiQuota(info.quota ?? null);
     });
     return () => { cancelled = true; };
   }, []);
 
-  // Release the OCR worker when the app goes away. The engine keeps one alive
-  // between runs so repeated recognitions on the same image stay fast.
-  useEffect(() => () => { terminateWorker(); }, []);
-
-  // Save history to localStorage
-  const saveToHistory = useCallback((imageData, extractedText, lang) => {
-    const newEntry = {
-      id: Date.now(),
-      image: imageData,
-      text: extractedText,
-      language: lang,
-      date: new Date().toLocaleString()
+  // Offline indicator: on-device OCR keeps working, the AI fallback does not.
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
     };
-    const updatedHistory = [newEntry, ...history].slice(0, 20); // Keep last 20
-    setHistory(updatedHistory);
-    localStorage.setItem('ocrHistory', JSON.stringify(updatedHistory));
-  }, [history]);
+  }, []);
+
+  // Release the OCR worker and any open PDFs when the app goes away.
+  useEffect(() => () => {
+    terminateWorker();
+    openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
+  }, []);
+
+  // Render a PDF page on demand when it comes on screen. Concurrent callers
+  // for the same page share one render.
+  const renderingRef = useRef(new Map());
+  const ensurePageImage = useCallback(async (index) => {
+    const target = pagesRef.current[index];
+    if (!target) return null;
+    if (target.image) return target.image;
+    if (!target.render) return null;
+
+    const inflight = renderingRef.current.get(target.id);
+    if (inflight) return inflight;
+
+    const job = target.render()
+      .then((rendered) => {
+        setPages((prev) => prev.map((p) => (p.id === target.id ? { ...p, image: rendered } : p)));
+        return rendered;
+      })
+      .finally(() => renderingRef.current.delete(target.id));
+    renderingRef.current.set(target.id, job);
+    return job;
+  }, []);
+
+  useEffect(() => {
+    if (page && !page.image && page.render) {
+      ensurePageImage(activePage).catch((err) => setInputError(err.message));
+    }
+  }, [page, activePage, ensurePageImage]);
+
+  // Save the current document to history. One entry per document, updated in
+  // place on every run, so re-reading a page never duplicates it.
+  const saveToHistory = useCallback(async (docPages) => {
+    const withText = docPages.filter((p) => p.text?.trim());
+    if (!withText.length) return;
+    const first = docPages.find((p) => p.image) ?? docPages[0];
+    const source = first.image ?? first.thumb;
+
+    let thumbnail;
+    let storedImage;
+    try {
+      if (source) {
+        thumbnail = await downscaleToDataUrl(source, 320, 0.7);
+        storedImage = await downscaleToDataUrl(source, 1600, 0.85);
+      }
+    } catch {
+      // A history entry without a picture is still worth keeping.
+    }
+
+    const items = await addHistoryItem({
+      id: documentId ?? newId(),
+      fileName: documentName || 'image',
+      language,
+      text: docPages.map((p) => p.text).filter(Boolean).join(PAGE_BREAK),
+      pages: docPages.length > 1 ? docPages.map((p, i) => ({ index: i + 1, text: p.text })) : undefined,
+      thumbnail,
+      image: storedImage,
+      source: docPages.find((p) => p.ocrResult)?.ocrResult?.source ?? 'tesseract',
+    });
+    setHistory(items);
+  }, [documentId, documentName, language]);
 
   // Toggle theme
   const toggleTheme = () => {
@@ -128,40 +272,104 @@ function App() {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
   };
 
-  // Handle image upload
-  const handleImageUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (file) processFile(file);
+  const resetDocumentState = () => {
+    openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
+    openPdfsRef.current = [];
+    setAiError(null);
+    setInputError(null);
+    setShowBoxEditor(false);
+    setShowPreprocessedPreview(false);
+    setBatch(null);
+    setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
   };
 
-  const processFile = async (file) => {
-    if (file && file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        let imageData = e.target.result;
+  const readImageFile = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      let imageData = e.target.result;
+      // Compress on mobile to avoid running the WASM heap out of memory.
+      // The preprocessing pipeline upscales again where the text is too small,
+      // so this costs little in accuracy.
+      if (isMobile()) {
+        try {
+          imageData = await downscaleToDataUrl(imageData, 1400, 0.8);
+        } catch (err) {
+          console.warn('Downscale failed, using original:', err);
+        }
+      }
+      resolve(imageData);
+    };
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.readAsDataURL(file);
+  });
 
-        // Compress on mobile to avoid running the WASM heap out of memory.
-        // The preprocessing pipeline upscales again where the text is too small,
-        // so this costs little in accuracy.
-        if (isMobile()) {
+  /**
+   * Load one or more files as a document: every image is a page, every PDF
+   * contributes one page per sheet. PDF pages render lazily.
+   */
+  const processFiles = async (fileList) => {
+    const files = Array.from(fileList ?? []).filter((f) => f && (f.type.startsWith('image/') || isPdfFile(f)));
+    if (!files.length) return;
+
+    resetDocumentState();
+    setIsLoadingInput(true);
+
+    try {
+      const loaded = [];
+      const thumbJobs = [];
+
+      for (const file of files) {
+        if (isPdfFile(file)) {
+          const pdf = await openPdf(file);
+          openPdfsRef.current.push(pdf);
+          for (let n = 1; n <= pdf.pageCount; n++) {
+            const created = makePage({
+              name: `${file.name} · ${n}`,
+              render: () => pdf.renderPage(n),
+            });
+            loaded.push(created);
+            thumbJobs.push({ id: created.id, run: () => pdf.renderThumbnail(n) });
+          }
+        } else {
+          const data = await readImageFile(file);
+          loaded.push(makePage({ name: file.name, image: data, thumb: data }));
+        }
+      }
+
+      setPages(loaded);
+      setActivePage(0);
+      setDocumentId(newId());
+      setDocumentName(files.length === 1 ? files[0].name : `${files[0].name} +${files.length - 1}`);
+
+      // Fill in PDF thumbnails in the background, a few at a time.
+      (async () => {
+        let batchUpdates = {};
+        for (let i = 0; i < thumbJobs.length; i++) {
           try {
-            imageData = await downscaleToDataUrl(imageData, 1400, 0.8);
-          } catch (err) {
-            console.warn('Downscale failed, using original:', err);
+            batchUpdates[thumbJobs[i].id] = await thumbJobs[i].run();
+          } catch {
+            // A page that will not render keeps its spinner; OCR will report it.
+          }
+          if (i % 8 === 7 || i === thumbJobs.length - 1) {
+            const updates = batchUpdates;
+            batchUpdates = {};
+            setPages((prev) => prev.map((p) => (updates[p.id] ? { ...p, thumb: updates[p.id] } : p)));
           }
         }
-
-        setImage(imageData);
-        setText('');
-        setConfidence(null);
-        setOcrResult(null);
-        setPreprocessInfo(null);
-        setAiError(null);
-        setAiResult(null);
-        setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
-      };
-      reader.readAsDataURL(file);
+      })();
+    } catch (err) {
+      console.error('Could not open input:', err);
+      setInputError(err.message || 'Could not open this file.');
+      setPages([]);
+    } finally {
+      setIsLoadingInput(false);
     }
+  };
+
+  // Handle image upload
+  const handleImageUpload = (e) => {
+    processFiles(e.target.files);
+    e.target.value = '';
   };
 
   // Drag and Drop handlers
@@ -189,11 +397,13 @@ function App() {
 
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      processFile(files[0]);
+      processFiles(files);
     }
   };
 
   // Paste from clipboard
+  const processFilesRef = useRef(processFiles);
+  useEffect(() => { processFilesRef.current = processFiles; });
   useEffect(() => {
     const handlePaste = (e) => {
       const items = e.clipboardData?.items;
@@ -201,7 +411,7 @@ function App() {
         for (const item of items) {
           if (item.type.startsWith('image/')) {
             const file = item.getAsFile();
-            if (file) processFile(file);
+            if (file) processFilesRef.current([file]);
             break;
           }
         }
@@ -212,22 +422,156 @@ function App() {
     return () => document.removeEventListener('paste', handlePaste);
   }, []);
 
+  /**
+   * Preprocess and recognise one page, storing everything on that page.
+   * Retries once with a tighter size budget — on mobile the usual failure is
+   * the WASM heap, not the image.
+   */
+  const recognizePage = async (index, { onProgress } = {}) => {
+    const source = await ensurePageImage(index);
+    if (!source) throw new Error('This page has no image to read.');
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        // 1. Preprocess. This also bakes in the brightness/contrast/rotation the
+        //    user set — previously those only affected the CSS preview and were
+        //    silently dropped before recognition.
+        let ocrInput = source;
+        let steps = [];
+        let info = null;
+
+        try {
+          const prepared = await preprocessImage(source, {
+            preset: preprocessPreset,
+            adjustments: imageAdjustments,
+            // Retrying means the first attempt exhausted memory, so cap harder.
+            maxEdge: attempt > 0 ? 1600 : (isMobile() ? 2000 : 2600),
+          });
+          ocrInput = prepared.dataUrl;
+          steps = prepared.steps;
+          info = {
+            preset: prepared.preset,
+            steps: prepared.steps,
+            skewAngle: prepared.skewAngle,
+            dataUrl: prepared.dataUrl,
+            width: prepared.width,
+            height: prepared.height,
+          };
+        } catch (err) {
+          // Preprocessing is an enhancement, never a gate: if it fails the
+          // original image still goes to the engine.
+          console.warn('Preprocessing failed, using original image:', err);
+        }
+
+        // 2. Recognize.
+        const result = await recognize(ocrInput, {
+          language,
+          mode: segmentationMode,
+          onProgress,
+          imageSize: info ? { width: info.width, height: info.height } : undefined,
+          preprocessSteps: steps,
+        });
+
+        const updated = {
+          text: result.text,
+          confidence: result.confidence,
+          ocrResult: result,
+          preprocessInfo: info,
+          aiResult: null,
+          doc: null,
+        };
+        patchPage(index, updated);
+        return { ...pagesRef.current[index], ...updated };
+      } catch (error) {
+        console.error('OCR Error:', error);
+        if (attempt === 0) {
+          console.log('Retrying with a smaller image...');
+          await terminateWorker();
+          continue;
+        }
+        throw error;
+      }
+    }
+    return null;
+  };
+
+  // Process the page on screen.
+  const processImage = async () => {
+    if (!page || isProcessing) return;
+    const index = activePage;
+
+    setIsProcessing(true);
+    setProgress(0);
+    setAiError(null);
+    setShowBoxEditor(false);
+
+    try {
+      const updated = await recognizePage(index, { onProgress: setProgress });
+      const docPages = pagesRef.current.map((p, i) => (i === index ? updated : p));
+      saveToHistory(docPages);
+    } catch {
+      patchPage(index, {
+        text: 'خاتالىق يۈز بەردى. رەسىمنى كىچىكلىتىپ قايتا سىناڭ.\nError occurred. Try with a smaller image.',
+      });
+    } finally {
+      setIsProcessing(false);
+      setProgress(0);
+    }
+  };
+
+  // Read every page in order. Pages are kept as they finish, so stopping
+  // halfway through a book still leaves the finished pages usable.
+  const processAllPages = async () => {
+    if (!pages.length || isProcessing) return;
+    setIsProcessing(true);
+    setAiError(null);
+    setShowBoxEditor(false);
+
+    const total = pagesRef.current.length;
+    try {
+      for (let index = 0; index < total; index++) {
+        setBatch({ current: index + 1, total, index });
+        setProgress(0);
+        // A page restored from history without its image keeps its text.
+        const target = pagesRef.current[index];
+        if (!target?.image && !target?.render) continue;
+        try {
+          await recognizePage(index, { onProgress: setProgress });
+        } catch (err) {
+          // One unreadable page must not stop the rest of the book.
+          console.error(`Page ${index + 1} failed:`, err);
+        }
+        // Rendered PDF pages are large; drop the ones off screen once read.
+        // They re-render on demand, and the processed copy stays for export.
+        const current = pagesRef.current[index];
+        if (current?.render && index !== activePage) patchPage(index, { image: null });
+      }
+      saveToHistory(pagesRef.current);
+    } finally {
+      setIsProcessing(false);
+      setProgress(0);
+      setBatch(null);
+    }
+  };
+
   // Keyboard shortcuts
+  const shortcutHandlersRef = useRef({});
   useEffect(() => {
     const handleKeyDown = (e) => {
+      const handlers = shortcutHandlersRef.current;
       // Ctrl/Cmd + Enter to process
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && image && !isProcessing) {
         e.preventDefault();
-        processImage();
+        handlers.processImage();
       }
       // Ctrl/Cmd + C to copy (when text exists and not in textarea)
       if ((e.ctrlKey || e.metaKey) && e.key === 'c' && text && document.activeElement.tagName !== 'TEXTAREA') {
-        copyToClipboard();
+        handlers.copyToClipboard();
       }
       // Ctrl/Cmd + S to download
       if ((e.ctrlKey || e.metaKey) && e.key === 's' && text) {
         e.preventDefault();
-        downloadText();
+        handlers.downloadText();
       }
       // Escape to clear
       if (e.key === 'Escape') {
@@ -238,94 +582,22 @@ function App() {
       if (e.key === '?' && !e.shiftKey) {
         setShowShortcuts(true);
       }
+      // [ and ] to page through a multi-page document
+      if (document.activeElement.tagName !== 'TEXTAREA' && document.activeElement.tagName !== 'INPUT') {
+        if (e.key === '[') setActivePage((i) => Math.max(0, i - 1));
+        if (e.key === ']') setActivePage((i) => Math.min(pagesRef.current.length - 1, i + 1));
+      }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [image, isProcessing, text]);
 
-  // Process image with OCR
-  const processImage = async (retryCount = 0) => {
-    if (!image) return;
-
-    setIsProcessing(true);
-    setProgress(0);
-    setText('');
-    setConfidence(null);
-    setPreprocessInfo(null);
-    setOcrResult(null);
-    setAiError(null);
-    setAiResult(null);
-    setShowBoxEditor(false);
-
-    try {
-      // 1. Preprocess. This also bakes in the brightness/contrast/rotation the
-      //    user set — previously those only affected the CSS preview and were
-      //    silently dropped before recognition.
-      let ocrInput = image;
-      let steps = [];
-      let info = null;
-
-      try {
-        const prepared = await preprocessImage(image, {
-          preset: preprocessPreset,
-          adjustments: imageAdjustments,
-          // Retrying means the first attempt exhausted memory, so cap harder.
-          maxEdge: retryCount > 0 ? 1600 : (isMobile() ? 2000 : 2600),
-        });
-        ocrInput = prepared.dataUrl;
-        steps = prepared.steps;
-        info = {
-          preset: prepared.preset,
-          steps: prepared.steps,
-          skewAngle: prepared.skewAngle,
-          dataUrl: prepared.dataUrl,
-          width: prepared.width,
-          height: prepared.height,
-        };
-        setPreprocessInfo(info);
-      } catch (err) {
-        // Preprocessing is an enhancement, never a gate: if it fails the
-        // original image still goes to the engine.
-        console.warn('Preprocessing failed, using original image:', err);
-      }
-
-      // 2. Recognize.
-      const result = await recognize(ocrInput, {
-        language,
-        mode: segmentationMode,
-        onProgress: setProgress,
-        imageSize: info ? { width: info.width, height: info.height } : undefined,
-        preprocessSteps: steps,
-      });
-
-      setText(result.text);
-      setConfidence(result.confidence);
-      setOcrResult(result);
-      saveToHistory(image, result.text, language);
-    } catch (error) {
-      console.error('OCR Error:', error);
-
-      // Retry once with a tighter size budget — the usual cause on mobile is
-      // the WASM heap, not the image itself.
-      if (retryCount === 0) {
-        console.log('Retrying with a smaller image...');
-        await terminateWorker();
-        setIsProcessing(false);
-        return processImage(1);
-      }
-
-      setText('خاتالىق يۈز بەردى. رەسىمنى كىچىكلىتىپ قايتا سىناڭ.\nError occurred. Try with a smaller image.');
-    } finally {
-      setIsProcessing(false);
-      setProgress(0);
-    }
-  };
-
   // Escalate to the vision model. Always user-initiated: this is the only path
   // in the app that sends an image off the device.
   const runAiFallback = async () => {
     if (!image || isTranscribingWithAi) return;
+    const index = activePage;
 
     setIsTranscribingWithAi(true);
     setAiError(null);
@@ -336,19 +608,18 @@ function App() {
       const source = preprocessInfo?.dataUrl ?? image;
 
       const result = await transcribeWithVisionModel({ image: source, language });
+      if (result.quota) setAiQuota(result.quota);
 
       if (!result.text.trim()) {
         setAiError('The model could not find any readable text in this image.');
         return;
       }
 
-      setText(result.text);
-      setConfidence(null);
-      setAiResult(result);
-      setOcrResult(result);
-      saveToHistory(image, result.text, language);
+      patchPage(index, { text: result.text, confidence: null, aiResult: result, ocrResult: result, doc: null });
+      saveToHistory(pagesRef.current.map((p, i) => (i === index ? { ...p, text: result.text, ocrResult: result } : p)));
     } catch (error) {
       console.error('AI fallback error:', error);
+      if (error?.quota) setAiQuota(error.quota);
       setAiError(
         error instanceof FallbackError
           ? error.message
@@ -370,16 +641,50 @@ function App() {
     }
   };
 
-  // Download as text file
-  const downloadText = (format = 'txt') => {
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ocr-text-${Date.now()}.${format}`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const baseName = (documentName || 'ocr-text').replace(/\.[^.]+$/, '').replace(/\s*\+\d+$/, '') || 'ocr-text';
+
+  // Download every page's text as one file.
+  const downloadText = () => {
+    const all = pages.length > 1
+      ? pages.map((p) => p.text).join(PAGE_BREAK)
+      : text;
+    downloadBlob(all, `${baseName}.txt`, 'text/plain;charset=utf-8');
   };
+
+  // Keep the newest handlers reachable from the window-level shortcut listener.
+  useEffect(() => {
+    shortcutHandlersRef.current = { processImage, copyToClipboard, downloadText };
+  });
+
+  /** Pages in the shape the export writers take. */
+  const exportPages = () => pagesRef.current
+    .filter((p) => p.text?.trim() && (p.preprocessInfo?.dataUrl || p.image))
+    .map((p) => ({
+      image: p.preprocessInfo?.dataUrl ?? p.image,
+      text: p.text,
+      // Boxes are only meaningful against the image they were measured on.
+      result: p.preprocessInfo ? p.ocrResult : null,
+      doc: p.doc,
+    }));
+
+  const downloadSearchablePdf = async () => {
+    const prepared = exportPages();
+    if (!prepared.length) return;
+    await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
+  };
+
+  const downloadGroundTruth = async () => {
+    const prepared = exportPages();
+    const { lines } = await exportGroundTruth(prepared, { filename: `${baseName}-ground-truth.zip`, language });
+    if (!lines) alert('No lines with word boxes to export yet.');
+  };
+
+  // Whether any page carries word boxes. A cheap check on purpose — it runs on
+  // every keystroke — while the export itself does the full alignment.
+  const groundTruthAvailable = useMemo(
+    () => pages.some((p) => p.text?.trim() && p.preprocessInfo && p.ocrResult?.lines?.some((l) => l.words?.length)),
+    [pages],
+  );
 
   // Text-to-Speech
   const speakText = () => {
@@ -397,14 +702,10 @@ function App() {
     }
   };
 
-  // Script conversion
-  const convertScript = () => {
-    const currentScript = detectScript(text);
-    if (currentScript === 'arabic') {
-      setText(arabicToUly(text));
-    } else {
-      setText(ulyToArabic(text));
-    }
+  // Script conversion, applied to every page so the document stays in one script.
+  const currentScript = scriptOf(text);
+  const convertAllPages = (target) => {
+    setPages((prev) => prev.map((p) => (p.text ? { ...p, text: convertScript(p.text, target) } : p)));
   };
 
   // Share functions
@@ -418,31 +719,61 @@ function App() {
 
   // Clear all
   const clearAll = () => {
-    setImage(null);
-    setText('');
+    resetDocumentState();
+    setPages([]);
+    setActivePage(0);
+    setDocumentId(null);
+    setDocumentName('');
     setProgress(0);
-    setConfidence(null);
-    setOcrResult(null);
-    setPreprocessInfo(null);
-    setShowPreprocessedPreview(false);
-    setAiError(null);
-    setAiResult(null);
-    setShowBoxEditor(false);
-    setImageAdjustments({ brightness: 100, contrast: 100, rotation: 0 });
   };
 
   // Clear history
-  const clearHistory = () => {
-    setHistory([]);
-    localStorage.removeItem('ocrHistory');
+  const clearHistory = async () => {
+    setHistory(await clearStoredHistory());
+  };
+
+  const exportHistoryFile = async () => {
+    const json = await exportHistory();
+    downloadBlob(json, `uyghur-ocr-history-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  };
+
+  const importHistoryFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const { items, added, total } = await importHistory(await file.text());
+      setHistory(items);
+      setHistoryNotice(`Imported ${added} new of ${total} entries.`);
+    } catch (err) {
+      setHistoryNotice(err.message);
+    }
   };
 
   // Load from history
   const loadFromHistory = (entry) => {
-    setImage(entry.image);
-    setText(entry.text);
+    resetDocumentState();
+    const entryPages = entry.pages?.length ? entry.pages : [{ index: 1, text: entry.text }];
+    setPages(entryPages.map((p, i) => makePage({
+      name: `${entry.fileName} · ${i + 1}`,
+      // Only the first page's picture is kept in history.
+      image: i === 0 ? (entry.image ?? null) : null,
+      thumb: i === 0 ? (entry.thumbnail ?? entry.image ?? null) : null,
+      text: p.text,
+    })));
+    setActivePage(0);
+    setDocumentId(entry.id);
+    setDocumentName(entry.fileName);
     setLanguage(entry.language);
     setShowHistory(false);
+  };
+
+  // Words the user fixed in the box editor are words the lexicon should know.
+  const applyBoxEdits = (newText, doc) => {
+    patchPage(activePage, { text: newText, doc });
+    const edited = allWords(doc).filter((w) => w.edited).map((w) => w.text);
+    if (edited.length) userDictionary.learn(edited);
+    setShowBoxEditor(false);
   };
 
   // Word and character count
@@ -459,6 +790,9 @@ function App() {
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const iconButtonClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600';
+
+  const processedCount = pages.filter((p) => p.text).length;
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-300 ${bgClass}`}>
@@ -498,6 +832,16 @@ function App() {
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
               <span className={`font-bold text-lg ${darkMode ? 'text-white' : 'text-slate-900'}`}>Uyghur OCR</span>
+              {!isOnline && (
+                <span
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                  title="You are offline. On-device OCR still works; the AI fallback needs a connection."
+                >
+                  <WifiOff className="w-3 h-3" />
+                  <span className="uyghur-text">تورسىز</span>
+                  <span className="opacity-70">Offline</span>
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -546,7 +890,7 @@ function App() {
           </p>
 
         <p className={`text-sm mb-6 max-w-md ${darkMode ? 'text-white/50' : 'text-slate-600'}`}>
-            Extract text from images instantly with advanced OCR technology
+            Extract text from images and PDFs instantly — on your device, even offline
           </p>
 
           <button
@@ -582,7 +926,7 @@ function App() {
               <span className="uyghur-text">تىل تاللاڭ ۋە رەسىم يۈكلەڭ</span>
             </h2>
             <p className={`${textMutedClass} flex items-center justify-center gap-2`}>
-              Select language and upload image
+              Select language and upload images or a PDF
               <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Ctrl+V to paste</span>
             </p>
           </div>
@@ -620,32 +964,31 @@ function App() {
               isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.02]' : ''
             }`}
           >
-            {!image ? (
+            {!hasDocument ? (
               <div className={`border-2 border-dashed rounded-2xl transition-colors duration-300 ${
                 isDragging
                   ? 'border-indigo-500 bg-indigo-500/5'
                   : darkMode ? 'border-white/20 hover:border-indigo-500/50' : 'border-slate-300 hover:border-indigo-400'
               }`}>
-                <FileUpload
-                  darkMode={darkMode}
-                  onChange={(files) => {
-                    if (files.length > 0) {
-                      const file = files[0];
-                      const reader = new FileReader();
-                      reader.onload = (e) => {
-                        setImage(e.target.result);
-                        setText('');
-                      };
-                      reader.readAsDataURL(file);
-                    }
-                  }}
-                  onCameraClick={() => cameraInputRef.current?.click()}
-                />
+                {isLoadingInput ? (
+                  <div className={`flex flex-col items-center justify-center gap-3 py-16 ${textMutedClass}`}>
+                    <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
+                    <span className="uyghur-text">ھۆججەت ئېچىلىۋاتىدۇ…</span>
+                    <span className="text-xs">Opening file…</span>
+                  </div>
+                ) : (
+                  <FileUpload
+                    darkMode={darkMode}
+                    onChange={(files) => processFiles(files)}
+                    onCameraClick={() => cameraInputRef.current?.click()}
+                  />
+                )}
                 <input
                   type="file"
                   ref={fileInputRef}
                   onChange={handleImageUpload}
-                  accept="image/*"
+                  accept="image/*,application/pdf"
+                  multiple
                   className="hidden"
                 />
                 <input
@@ -656,6 +999,12 @@ function App() {
                   capture="environment"
                   className="hidden"
                 />
+                {inputError && (
+                  <p className="px-6 pb-6 -mt-2 text-xs text-red-400 flex items-center justify-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    {inputError}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -782,17 +1131,44 @@ function App() {
                   </div>
                 )}
 
+                {/* Page strip, for a PDF or several images */}
+                <PageStrip
+                  pages={pages}
+                  activeIndex={activePage}
+                  onSelect={(index) => { setActivePage(index); setShowBoxEditor(false); }}
+                  darkMode={darkMode}
+                  processingIndex={batch ? batch.index : (isProcessing ? activePage : null)}
+                />
+
                 {/* Image Preview */}
                 <div className="relative overflow-hidden rounded-2xl">
-                  <img
-                    src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
-                    alt="Uploaded"
-                    className="w-full max-h-[350px] object-contain rounded-xl"
-                    style={showPreprocessedPreview && preprocessInfo ? undefined : {
-                      filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
-                      transform: `rotate(${imageAdjustments.rotation}deg)`
-                    }}
-                  />
+                  {image ? (
+                    <img
+                      src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+                      alt="Uploaded"
+                      className="w-full max-h-[350px] object-contain rounded-xl"
+                      style={showPreprocessedPreview && preprocessInfo ? undefined : {
+                        filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
+                        transform: `rotate(${imageAdjustments.rotation}deg)`
+                      }}
+                    />
+                  ) : (
+                    <div className={`h-[240px] rounded-xl flex flex-col items-center justify-center gap-2 text-xs ${
+                      darkMode ? 'bg-white/5 text-gray-500' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      {page?.render ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
+                          <span>Rendering page {activePage + 1}…</span>
+                        </>
+                      ) : (
+                        <>
+                          <FileText className="w-5 h-5" />
+                          <span>Image not kept in history for this page</span>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {showPreprocessedPreview && preprocessInfo && (
                     <span className="absolute top-2 left-2 px-2 py-1 rounded-lg text-[11px] font-medium bg-black/70 text-white backdrop-blur-sm">
                       What the OCR engine sees
@@ -810,6 +1186,9 @@ function App() {
                         Enhanced as <strong className="font-semibold">{PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}</strong>
                         {preprocessInfo.skewAngle !== 0 && (
                           <> · straightened {preprocessInfo.skewAngle.toFixed(1)}°</>
+                        )}
+                        {ocrResult?.columns > 1 && (
+                          <> · {ocrResult.columns} columns, read {['uig', 'ara'].includes(ocrResult.language) ? 'right to left' : 'left to right'}</>
                         )}
                       </span>
                       <button
@@ -837,25 +1216,51 @@ function App() {
                 )}
 
                 {/* Process Button */}
-                <div className="flex justify-center">
+                <div className="flex justify-center gap-3 flex-wrap">
                   <button
-                    onClick={() => processImage(0)}
-                    disabled={isProcessing}
+                    onClick={() => (isMultiPage ? processAllPages() : processImage())}
+                    disabled={isProcessing || (!isMultiPage && !image)}
                     className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white rounded-xl font-semibold flex items-center gap-3 transition-all duration-300 shadow-lg shadow-indigo-500/25 hover:scale-105 disabled:hover:scale-100"
                   >
                     {isProcessing ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
                         <span className="uyghur-text">تېكىست ئېلىنىۋاتىدۇ... {progress}%</span>
+                        {batch && <span className="text-xs opacity-80">({batch.current}/{batch.total})</span>}
                       </>
                     ) : (
                       <>
                         <FileText className="w-5 h-5" />
-                        <span className="uyghur-text">تېكىست ئېلىش</span>
-                        <span className="text-xs opacity-70">(Ctrl+Enter)</span>
+                        {isMultiPage ? (
+                          <>
+                            <span className="uyghur-text">بارلىق بەتلەر</span>
+                            <span className="text-xs opacity-70">All {pages.length} pages</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="uyghur-text">تېكىست ئېلىش</span>
+                            <span className="text-xs opacity-70">(Ctrl+Enter)</span>
+                          </>
+                        )}
                       </>
                     )}
                   </button>
+                  {isMultiPage && !isProcessing && (
+                    <button
+                      onClick={processImage}
+                      disabled={!image}
+                      className={`px-5 py-4 rounded-xl font-medium flex items-center gap-2 transition-all disabled:opacity-50 ${
+                        darkMode
+                          ? 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                      }`}
+                      title="Read only the page on screen (Ctrl+Enter)"
+                    >
+                      <ScanText className="w-4 h-4" />
+                      <span className="uyghur-text">بۇ بەت</span>
+                      <span className="text-xs opacity-70">Page {activePage + 1}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Progress Bar */}
@@ -863,7 +1268,11 @@ function App() {
                   <div className={`w-full rounded-full h-2 overflow-hidden ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
                     <div
                       className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-indigo-500 to-purple-500"
-                      style={{ width: `${progress}%` }}
+                      style={{
+                        width: `${batch
+                          ? ((batch.current - 1 + progress / 100) / batch.total) * 100
+                          : progress}%`,
+                      }}
                     />
                   </div>
                 )}
@@ -872,7 +1281,7 @@ function App() {
           </div>
 
           {/* Result Area */}
-          {text && (
+          {(text || (isMultiPage && processedCount > 0)) && (
             <div className={`rounded-3xl p-6 border backdrop-blur-xl ${cardClass}`}>
               {/* Result Header */}
               <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
@@ -883,8 +1292,29 @@ function App() {
                     <FileText className="w-5 h-5 text-green-500" />
                   </div>
                   <div>
-                    <h2 className={`font-semibold ${textClass}`}>
+                    <h2 className={`font-semibold flex items-center gap-2 ${textClass}`}>
                       <span className="uyghur-text">نەتىجە</span>
+                      {isMultiPage && (
+                        <span className={`flex items-center gap-1 text-xs font-normal ${textMutedClass}`} dir="ltr">
+                          <button
+                            onClick={() => setActivePage((i) => Math.max(0, i - 1))}
+                            disabled={activePage === 0}
+                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
+                            title="Previous page ([)"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <span>{activePage + 1} / {pages.length}</span>
+                          <button
+                            onClick={() => setActivePage((i) => Math.min(pages.length - 1, i + 1))}
+                            disabled={activePage === pages.length - 1}
+                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
+                            title="Next page (])"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      )}
                     </h2>
                     <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
                       <span>{wordCount} words</span>
@@ -912,13 +1342,13 @@ function App() {
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={speakText}
                     className={`p-2.5 rounded-xl transition-all ${
                       isSpeaking
                         ? 'bg-indigo-500 text-white'
-                        : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        : iconButtonClass
                     }`}
                     title="Text-to-Speech"
                   >
@@ -932,48 +1362,43 @@ function App() {
                       className={`p-2.5 rounded-xl transition-all ${
                         showBoxEditor
                           ? 'bg-indigo-500 text-white'
-                          : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                          : iconButtonClass
                       }`}
                       title="Edit words on the image"
                     >
                       <ScanText className="w-4 h-4" />
                     </button>
                   )}
-                  <button
-                    onClick={convertScript}
-                    className={`p-2.5 rounded-xl transition-all ${darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
-                    title="Convert Script (ULY ↔ Arabic)"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
+                  <ScriptSwitch current={currentScript} onChange={convertAllPages} darkMode={darkMode} />
                   <button
                     onClick={copyToClipboard}
                     className={`px-4 py-2 rounded-xl flex items-center gap-2 transition-all ${
                       copied
                         ? 'bg-green-500/20 text-green-400'
-                        : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        : iconButtonClass
                     }`}
                   >
                     {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                     <span className="text-sm">{copied ? 'Copied!' : 'Copy'}</span>
                   </button>
-                  <button
-                    onClick={() => downloadText('txt')}
-                    className={`p-2.5 rounded-xl transition-all ${darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
-                    title="Download"
-                  >
-                    <Download className="w-4 h-4" />
-                  </button>
+                  <ExportMenu
+                    darkMode={darkMode}
+                    pageCount={pages.length}
+                    onText={downloadText}
+                    onPdf={downloadSearchablePdf}
+                    onGroundTruth={downloadGroundTruth}
+                    canGroundTruth={groundTruthAvailable}
+                  />
                   <button
                     onClick={shareToWhatsApp}
-                    className={`p-2.5 rounded-xl transition-all ${darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
+                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
                     title="Share to WhatsApp"
                   >
                     <MessageCircle className="w-4 h-4" />
                   </button>
                   <button
                     onClick={shareToTelegram}
-                    className={`p-2.5 rounded-xl transition-all ${darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
+                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
                     title="Share to Telegram"
                   >
                     <Send className="w-4 h-4" />
@@ -987,11 +1412,11 @@ function App() {
               {showBoxEditor && ocrResult && preprocessInfo && (
                 <div className="mb-4">
                   <BoxEditor
-                    key={`${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
+                    key={`${page.id}-${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
                     result={ocrResult}
                     imageUrl={preprocessInfo.dataUrl}
                     darkMode={darkMode}
-                    onApply={(newText) => { setText(newText); setShowBoxEditor(false); }}
+                    onApply={applyBoxEdits}
                     onClose={() => setShowBoxEditor(false)}
                   />
                 </div>
@@ -1036,7 +1461,7 @@ function App() {
 
                     <button
                       onClick={runAiFallback}
-                      disabled={isTranscribingWithAi}
+                      disabled={isTranscribingWithAi || !image || !isOnline || aiQuota?.remaining === 0}
                       className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition-all bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white disabled:opacity-50 shrink-0"
                     >
                       {isTranscribingWithAi ? (
@@ -1055,8 +1480,16 @@ function App() {
 
                   {/* Sending the image off the device is worth stating plainly,
                       once, at the point of decision. */}
-                  <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70`}>
-                    Sends this image to {aiAvailability.label} for transcription. Nothing is stored.
+                  <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70 flex items-center justify-between gap-3 flex-wrap`}>
+                    <span>Sends this image to {aiAvailability.label} for transcription. Nothing is stored.</span>
+                    {aiQuota?.limit != null && (
+                      <span
+                        className={aiQuota.remaining === 0 ? 'text-amber-400' : ''}
+                        title={`Resets ${new Date(aiQuota.resetAt).toLocaleString()}`}
+                      >
+                        {aiQuota.remaining} / {aiQuota.limit} AI reads left today
+                      </span>
+                    )}
                   </p>
 
                   {aiError && (
@@ -1073,6 +1506,7 @@ function App() {
                 <textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}
+                  placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
                   className={`w-full h-56 bg-transparent uyghur-text leading-relaxed text-lg resize-none focus:outline-none ${textClass}`}
                   dir="auto"
                 />
@@ -1122,13 +1556,37 @@ function App() {
                 <span className="uyghur-text">تارىخ</span>
               </h3>
               <div className="flex gap-2">
+                <button
+                  onClick={() => historyImportRef.current?.click()}
+                  className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                  title="Import history (.json)"
+                >
+                  <FileUp className="w-4 h-4" />
+                </button>
+                <input
+                  ref={historyImportRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={importHistoryFile}
+                />
                 {history.length > 0 && (
-                  <button
-                    onClick={clearHistory}
-                    className="p-2 rounded-lg text-red-400 hover:bg-red-500/10"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <>
+                    <button
+                      onClick={exportHistoryFile}
+                      className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                      title="Export history (.json) — readable by both UyghurAI OCR apps"
+                    >
+                      <FileDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={clearHistory}
+                      className="p-2 rounded-lg text-red-400 hover:bg-red-500/10"
+                      title="Clear history"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
                 )}
                 <button
                   onClick={() => setShowHistory(false)}
@@ -1138,6 +1596,9 @@ function App() {
                 </button>
               </div>
             </div>
+            {historyNotice && (
+              <p className={`mb-3 text-xs ${textMutedClass}`}>{historyNotice}</p>
+            )}
             <div className="overflow-y-auto max-h-[60vh] space-y-3">
               {history.length === 0 ? (
                 <p className={`text-center py-8 ${textMutedClass}`}>No history yet</p>
@@ -1151,12 +1612,21 @@ function App() {
                     }`}
                   >
                     <div className="flex gap-4">
-                      <img src={entry.image} alt="" className="w-16 h-16 object-cover rounded-lg" />
+                      {(entry.thumbnail || entry.image) ? (
+                        <img src={entry.thumbnail ?? entry.image} alt="" className="w-16 h-16 object-cover rounded-lg" />
+                      ) : (
+                        <div className={`w-16 h-16 rounded-lg flex items-center justify-center ${darkMode ? 'bg-white/5' : 'bg-slate-100'}`}>
+                          <FileText className={`w-5 h-5 ${textMutedClass}`} />
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
                         <p className={`text-sm truncate uyghur-text ${textClass}`}>
                           {entry.text.substring(0, 100)}...
                         </p>
-                        <p className={`text-xs mt-1 ${textMutedClass}`}>{entry.date}</p>
+                        <p className={`text-xs mt-1 ${textMutedClass}`}>
+                          {new Date(entry.createdAt).toLocaleString()}
+                          {entry.pages?.length > 1 && ` · ${entry.pages.length} pages`}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1192,6 +1662,7 @@ function App() {
                 { key: 'Ctrl + Enter', action: 'Process image (OCR)' },
                 { key: 'Ctrl + C', action: 'Copy extracted text' },
                 { key: 'Ctrl + S', action: 'Download text file' },
+                { key: '[  /  ]', action: 'Previous / next page' },
                 { key: '?', action: 'Show shortcuts' },
                 { key: 'Esc', action: 'Close modals' },
               ].map(({ key, action }) => (
