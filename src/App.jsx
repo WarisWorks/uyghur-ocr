@@ -1541,6 +1541,15 @@ function App() {
             </a>
           ))}
         </div>
+        <nav aria-label="Idirak network" className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
+          <strong lang="ug" dir="rtl">ئىدراك تورى</strong>
+          <a href="https://www.idirak.com/">Idirak</a>
+          <a href="https://www.idirak.com/projects">Projects</a>
+          <a href="https://lughet.idirak.com/">Lughet</a>
+          <a href="https://ogen.idirak.com/">Ogen</a>
+          <a href="https://elipbe.idirak.com/">Elipbe</a>
+          <a href="https://bilik.idirak.com/">Bilik</a>
+        </nav>
       </footer>
 
       {/* History Modal */}
