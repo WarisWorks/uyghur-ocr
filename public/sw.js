@@ -9,6 +9,8 @@
  *   App shell (navigations)       network first, cached copy when offline
  *   Hashed build assets, fonts,   cache first: a hashed file never changes,
  *     icons, OCR engine files       and the engine files are versioned by URL
+ *   /lexicon/* word list          stale-while-revalidate: instant offline,
+ *                                 refreshed when the list is rebuilt
  *   /api/*                        never cached: user content, and the answers
  *                                 must be live (availability, quota)
  *
@@ -17,7 +19,7 @@
  * from this origin (`npm run vendor:tesseract`) or the public CDN.
  */
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL_CACHE = `uyghur-ocr-shell-${VERSION}`;
 const ASSET_CACHE = `uyghur-ocr-assets-${VERSION}`;
 const ENGINE_CACHE = 'uyghur-ocr-engine-v1';
@@ -71,6 +73,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // The word list is not content-hashed, so serve the cached copy at once but
+  // refresh it in the background: a rebuilt list reaches users on next load.
+  if (sameOrigin && url.pathname.startsWith('/lexicon/')) {
+    event.respondWith(staleWhileRevalidate(request, ASSET_CACHE));
+    return;
+  }
+
   if (sameOrigin && isStaticAsset(url.pathname)) {
     event.respondWith(cacheFirst(request, ASSET_CACHE));
     return;
@@ -107,6 +116,18 @@ async function cacheFirst(request, cacheName) {
     cache.put(request, response.clone());
   }
   return response;
+}
+
+async function staleWhileRevalidate(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  const refresh = fetch(request)
+    .then((response) => {
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    })
+    .catch(() => cached || Response.error());
+  return cached || refresh;
 }
 
 async function networkFirst(request, cacheName, fallbackUrl) {

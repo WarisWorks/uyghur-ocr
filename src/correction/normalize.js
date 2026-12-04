@@ -58,6 +58,10 @@ export const AMBIGUOUS_REPLACEMENTS = {
     candidates: ['ئ'],
     note: 'Decomposed hamza should be the composed carrier ئ.',
   },
+  '›': { // U+203A — Tesseract's uig model reads the Arabic comma ، as this
+    candidates: ['،'],
+    note: '› is not used in Uyghur text; OCR commonly produces it for the Arabic comma ،.',
+  },
   'ة': { // ة TEH MARBUTA — Arabic loanword ending
     candidates: ['ە', 'ت'], // ە or ت
     note: 'ة is Arabic; in Uyghur the ending is written ە or ت.',

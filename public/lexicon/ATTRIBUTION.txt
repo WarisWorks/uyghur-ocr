@@ -1,0 +1,4 @@
+ug-wiki.tsv is a word-frequency list derived from the Uyghur Wikipedia articles dump (2026-12-04).
+Source text: https://ug.wikipedia.org — licensed CC BY-SA 4.0 by Wikipedia contributors.
+Regenerate with scripts/build-lexicon.mjs. Not reviewed by a native speaker: Wikipedia
+contains typos, so the count floor filters rare forms but cannot guarantee correctness.

@@ -8,6 +8,7 @@
  */
 
 import { editDistance, similarity } from './distance';
+import { SKELETON_CLASS, SKELETON_CLASS_COUNT } from './confusions';
 import { segment } from './morphology';
 import { SEED_ROOTS, SEED_EXCEPTIONS } from './data/roots';
 
@@ -21,7 +22,7 @@ import { SEED_ROOTS, SEED_EXCEPTIONS } from './data/roots';
 export class Lexicon {
   /**
    * @param {Iterable<string>} [words]
-   * @param {{name?: string}} [meta]
+   * @param {{name?: string, frequencies?: Map<string, number>|Record<string, number>}} [meta]
    */
   constructor(words = [], meta = {}) {
     /** @type {Set<string>} */
@@ -31,8 +32,25 @@ export class Lexicon {
     this.name = meta.name ?? 'lexicon';
     /** Words the user has confirmed; ranked ahead at equal similarity. */
     this.preferred = new Set();
+    /** Corpus counts, when the word list came with them. Used for ranking only. */
+    this.frequencies = meta.frequencies instanceof Map
+      ? meta.frequencies
+      : new Map(Object.entries(meta.frequencies ?? {}));
+    this.maxFrequency = 0;
+    for (const n of this.frequencies.values()) if (n > this.maxFrequency) this.maxFrequency = n;
 
     for (const word of words) this.add(word);
+  }
+
+  /**
+   * How common a word is, on a 0..1 log scale relative to the most frequent
+   * word. 0 for words without a count (seed entries, learned words).
+   * @param {string} word
+   */
+  commonness(word) {
+    const n = this.frequencies.get(word);
+    if (!n || this.maxFrequency <= 1) return 0;
+    return Math.log(n + 1) / Math.log(this.maxFrequency + 1);
   }
 
   /** @param {string} word */
@@ -114,21 +132,91 @@ export class Lexicon {
     // The cheapest possible indel is 0.3, so a length difference of n costs at
     // least 0.3n; anything beyond that cannot fit the budget.
     const maxLengthDelta = Math.floor(maxDistance / 0.3);
+    const bound = new SkeletonBound(word);
 
     for (let length = word.length - maxLengthDelta; length <= word.length + maxLengthDelta; length++) {
       const bucket = this.byLength.get(length);
       if (!bucket) continue;
 
       for (const candidate of bucket) {
+        if (bound.of(candidate) > maxDistance) continue;
         const distance = editDistance(word, candidate, maxDistance);
-        if (!Number.isFinite(distance)) continue;
+        // The row cutoff in editDistance is a bound, not a filter: a pair can
+        // survive it and still finish over budget. Enforce the budget here.
+        if (!(distance <= maxDistance)) continue;
         results.push({ word: candidate, distance, similarity: similarity(word, candidate, distance) });
       }
     }
 
-    results.sort((a, b) => a.distance - b.distance || a.word.localeCompare(b.word));
+    // At equal distance the more common word is the better guess.
+    results.sort(
+      (a, b) => a.distance - b.distance
+        || (this.frequencies.get(b.word) ?? 0) - (this.frequencies.get(a.word) ?? 0)
+        || a.word.localeCompare(b.word),
+    );
     return results.slice(0, limit);
   }
+}
+
+/**
+ * A cheap lower bound on `editDistance(query, candidate)`.
+ *
+ * Every cheap substitution in the confusion model stays inside one skeleton
+ * class (see `SKELETON_CLASS`), so it leaves per-class letter counts unchanged.
+ * What changes them is a cross-class substitution (cost 1, moves two counts) or
+ * an insertion/deletion (cost ≥ 0.5 for any letter, moves one count). Half the
+ * summed count difference is therefore a true lower bound, and it rejects most
+ * of a large lexicon without running the dynamic programme. Combining marks are
+ * ignored (treated as free), which only weakens the bound, never breaks it.
+ */
+class SkeletonBound {
+  constructor(query) {
+    this.counts = new Int16Array(CLASS_SLOTS);
+    this.scratch = new Int16Array(CLASS_SLOTS);
+    this.touched = new Int32Array(64);
+    this.total = 0;
+    for (let i = 0; i < query.length; i++) {
+      const k = classSlot(query.charCodeAt(i));
+      if (k < 0) continue;
+      this.counts[k]++;
+      this.total++;
+    }
+  }
+
+  /** @param {string} candidate */
+  of(candidate) {
+    const { counts, scratch } = this;
+    let touched = this.touched;
+    if (touched.length < candidate.length) touched = this.touched = new Int32Array(candidate.length * 2);
+    let nTouched = 0;
+    for (let i = 0; i < candidate.length; i++) {
+      const k = classSlot(candidate.charCodeAt(i));
+      if (k < 0) continue;
+      if (scratch[k]++ === 0) touched[nTouched++] = k;
+    }
+    // Σ|q−c| over all classes = total(q) + Σ over touched (|q−c| − q).
+    let diff = this.total;
+    for (let t = 0; t < nTouched; t++) {
+      const k = touched[t];
+      const q = counts[k];
+      const c = scratch[k];
+      diff += (q > c ? q - c : c - q) - q;
+      scratch[k] = 0;
+    }
+    return diff * 0.5;
+  }
+}
+
+/** Skeleton classes, then 64 hashed slots for every other character. */
+const CLASS_SLOTS = SKELETON_CLASS_COUNT + 64;
+const SLOT_BY_CODE = new Map([...SKELETON_CLASS].map(([letter, k]) => [letter.charCodeAt(0), k]));
+
+/** Class slot for a character, or -1 for combining marks (ignored). */
+function classSlot(code) {
+  const k = SLOT_BY_CODE.get(code);
+  if (k !== undefined) return k;
+  if ((code >= 0x064b && code <= 0x065f) || code === 0x0670) return -1;
+  return SKELETON_CLASS_COUNT + (code & 63);
 }
 
 /**
@@ -193,12 +281,12 @@ function runInitializers(lexicon) {
  * from a fetched file, an imported array, an IndexedDB cursor.
  *
  * @param {Iterable<string>} words
- * @param {{name?: string, includeSeed?: boolean}} [options]
+ * @param {{name?: string, includeSeed?: boolean, frequencies?: Map<string, number>}} [options]
  * @returns {Lexicon}
  */
-export function loadLexicon(words, { name = 'custom', includeSeed = true } = {}) {
+export function loadLexicon(words, { name = 'custom', includeSeed = true, frequencies } = {}) {
   const combined = includeSeed ? [...SEED_ROOTS, ...SEED_EXCEPTIONS, ...words] : words;
-  defaultLexicon = new Lexicon(combined, { name });
+  defaultLexicon = new Lexicon(combined, { name, frequencies });
   runInitializers(defaultLexicon);
   return defaultLexicon;
 }

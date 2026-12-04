@@ -31,28 +31,37 @@ export function editDistance(a, b, maxCost = Infinity) {
   const m = b.length;
 
   // Three rows are enough for Damerau-Levenshtein with adjacent transpositions.
-  let twoAgo = new Float64Array(m + 1);
-  let previous = new Float64Array(m + 1);
-  let current = new Float64Array(m + 1);
+  // Shared buffers: this runs tens of thousands of times per lookup, and three
+  // allocations per pair dominated the cost.
+  ensureRows(m + 1);
+  let twoAgo = rowA;
+  let previous = rowB;
+  let current = rowC;
 
   previous[0] = 0;
-  for (let j = 1; j <= m; j++) previous[j] = previous[j - 1] + indelCost(b[j - 1]);
+  for (let j = 1; j <= m; j++) previous[j] = previous[j - 1] + indel(b.charCodeAt(j - 1));
 
   for (let i = 1; i <= n; i++) {
-    current[0] = previous[0] + indelCost(a[i - 1]);
+    const ca = a.charCodeAt(i - 1);
+    const caPrev = i > 1 ? a.charCodeAt(i - 2) : -1;
+    const delA = indel(ca);
+    current[0] = previous[0] + delA;
     let rowMin = current[0];
 
     for (let j = 1; j <= m; j++) {
-      const deletion = previous[j] + indelCost(a[i - 1]);
-      const insertion = current[j - 1] + indelCost(b[j - 1]);
-      const substitution = previous[j - 1] + substitutionCost(a[i - 1], b[j - 1]);
+      const cb = b.charCodeAt(j - 1);
+      const deletion = previous[j] + delA;
+      const insertion = current[j - 1] + indel(cb);
+      const substitution = previous[j - 1] + substitute(ca, cb);
 
-      let best = Math.min(deletion, insertion, substitution);
+      let best = deletion < insertion ? deletion : insertion;
+      if (substitution < best) best = substitution;
 
       // Adjacent transposition. Two letters swapped is one OCR event, not two,
       // and it happens often enough in cursive script to be worth modelling.
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        best = Math.min(best, twoAgo[j - 2] + TRANSPOSITION_COST);
+      if (i > 1 && j > 1 && ca === b.charCodeAt(j - 2) && caPrev === cb) {
+        const swap = twoAgo[j - 2] + TRANSPOSITION_COST;
+        if (swap < best) best = swap;
       }
 
       current[j] = best;
@@ -70,6 +79,42 @@ export function editDistance(a, b, maxCost = Infinity) {
   }
 
   return previous[m];
+}
+
+let rowA = new Float64Array(32);
+let rowB = new Float64Array(32);
+let rowC = new Float64Array(32);
+function ensureRows(size) {
+  if (rowA.length >= size) return;
+  rowA = new Float64Array(size * 2);
+  rowB = new Float64Array(size * 2);
+  rowC = new Float64Array(size * 2);
+}
+
+// Cost tables over the Arabic block (U+0600-U+06FF), indexed by code point
+// offset, so the inner loop does array reads rather than string-keyed lookups.
+// Characters outside the block fall back to the general functions.
+const BLOCK = 0x0600;
+const SPAN = 0x100;
+const SUB_TABLE = new Float64Array(SPAN * SPAN);
+const INDEL_TABLE = new Float64Array(SPAN);
+for (let x = 0; x < SPAN; x++) {
+  const cx = String.fromCharCode(BLOCK + x);
+  INDEL_TABLE[x] = indelCost(cx);
+  for (let y = 0; y < SPAN; y++) SUB_TABLE[x * SPAN + y] = substitutionCost(cx, String.fromCharCode(BLOCK + y));
+}
+
+function indel(code) {
+  const x = code - BLOCK;
+  return x >= 0 && x < SPAN ? INDEL_TABLE[x] : indelCost(String.fromCharCode(code));
+}
+
+function substitute(ca, cb) {
+  if (ca === cb) return 0;
+  const x = ca - BLOCK;
+  const y = cb - BLOCK;
+  if (x >= 0 && x < SPAN && y >= 0 && y < SPAN) return SUB_TABLE[x * SPAN + y];
+  return substitutionCost(String.fromCharCode(ca), String.fromCharCode(cb));
 }
 
 /** Cheapest possible indel, used to bound the length-difference check. */

@@ -182,3 +182,34 @@ export function explainDifference(a, b) {
   const group = CONFUSION_GROUPS.find((g) => g.letters.includes(from) && g.letters.includes(to));
   return group ? { from, to, reason: group.reason } : null;
 }
+
+/**
+ * Skeleton classes: the confusion groups merged wherever they share a letter,
+ * so that every cheap substitution stays inside one class. Used to bound edit
+ * distance from below without running it (see `skeletonLowerBound`).
+ *
+ * @type {Map<string, number>} letter → class index
+ */
+export const SKELETON_CLASS = (() => {
+  const parent = new Map();
+  const find = (x) => {
+    while (parent.get(x) !== x) x = parent.get(x);
+    return x;
+  };
+  for (const { letters } of CONFUSION_GROUPS) {
+    for (const l of letters) if (!parent.has(l)) parent.set(l, l);
+    for (const l of letters.slice(1)) parent.set(find(l), find(letters[0]));
+  }
+  const ids = new Map();
+  const classes = new Map();
+  for (const l of parent.keys()) {
+    const root = find(l);
+    if (!ids.has(root)) ids.set(root, ids.size);
+    classes.set(l, ids.get(root));
+  }
+  return classes;
+})();
+
+/** Number of skeleton classes, plus one shared bucket for every other letter. */
+export const SKELETON_CLASS_COUNT = Math.max(-1, ...SKELETON_CLASS.values()) + 1;
+
