@@ -30,6 +30,7 @@ import { createWorker, PSM } from 'tesseract.js';
 
 import { analyze, loadLexicon, resetLexicon, getLexicon } from '../src/correction';
 import { parseLexiconTsv } from '../src/correction/lexiconLoader';
+import { recoverMissedLines } from '../src/ocr/recovery';
 import { cer, wer, scoreSuggestions, sumStats } from './metrics';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +45,8 @@ const LINES_PER_PAGE = Number(opt('lines', 8));
 const CONDITIONS = opt('conditions', 'clean,degraded').split(',');
 const LEXICONS = opt('lexicon', 'seed,wiki').split(',');
 const GT_DIR = opt('gt-dir', null);
+// Re-read skipped lines (src/ocr/recovery.js), as the app does. --no-recover to disable.
+const RECOVER = !args.includes('--no-recover') && !GT_DIR;
 const FONT = opt('font', join(ROOT, 'public/fonts/ALKATIP Gezit.ttf'));
 
 const CONDITION_STYLE = {
@@ -119,13 +122,22 @@ console.log(`\n${samples.length} samples (${GT_DIR ? `ground truth from ${GT_DIR
 const cachePath = join(ROOT, 'bench/.cache');
 mkdirSync(cachePath, { recursive: true });
 const worker = await createWorker('uig', 1, { cachePath });
-await worker.setParameters({ tessedit_pageseg_mode: GT_DIR ? PSM.SINGLE_LINE : PSM.AUTO });
+const PAGE_PSM = GT_DIR ? PSM.SINGLE_LINE : PSM.AUTO;
+await worker.setParameters({ tessedit_pageseg_mode: PAGE_PSM });
 
 const ocr = [];
 for (const s of samples) {
   const t0 = performance.now();
-  const { data } = await worker.recognize(s.image);
-  ocr.push({ ...s, hypothesis: data.text, ocrMs: performance.now() - t0, confidence: data.confidence });
+  const { data: raw } = await worker.recognize(s.image, {}, { text: true, blocks: true });
+  const data = RECOVER ? await recoverMissedLines(worker, s.image, raw, { restorePsm: PAGE_PSM }) : raw;
+  ocr.push({
+    ...s,
+    hypothesis: data.text,
+    rawHypothesis: raw.text,
+    recoveredLines: data.recoveredLines ?? 0,
+    ocrMs: performance.now() - t0,
+    confidence: raw.confidence,
+  });
   process.stdout.write('.');
 }
 await worker.terminate();
@@ -148,6 +160,8 @@ for (const condition of [...new Set(ocr.map((o) => o.condition))]) {
   const weighted = (fn) => rows.reduce((a, r) => a + fn(r.reference, r.hypothesis) * r.reference.length, 0) / refChars;
   const entry = {
     cer: weighted(cer),
+    cerWithoutRecovery: rows.reduce((a, r) => a + cer(r.reference, r.rawHypothesis) * r.reference.length, 0) / refChars,
+    recoveredLines: rows.reduce((a, r) => a + r.recoveredLines, 0),
     wer: weighted(wer),
     meanConfidence: rows.reduce((a, r) => a + r.confidence, 0) / rows.length,
     msPerSample: rows.reduce((a, r) => a + r.ocrMs, 0) / rows.length,
@@ -173,7 +187,8 @@ for (const condition of [...new Set(ocr.map((o) => o.condition))]) {
   }
   report.conditions[condition] = entry;
 
-  console.log(`── ${condition}: CER ${pct(entry.cer)}  WER ${pct(entry.wer)}  (confidence ${entry.meanConfidence.toFixed(0)}, ${entry.msPerSample.toFixed(0)} ms/OCR)`);
+  console.log(`── ${condition}: CER ${pct(entry.cer)}  WER ${pct(entry.wer)}  (without line recovery: CER ${pct(entry.cerWithoutRecovery)}, ${entry.recoveredLines} lines recovered)`);
+  console.log(`   (confidence ${entry.meanConfidence.toFixed(0)}, ${entry.msPerSample.toFixed(0)} ms/OCR)`);
   console.log('   lexicon      words   err-words  recall  precision  top-1  top-5  analyse ms');
   for (const [name, l] of Object.entries(entry.lexicons)) {
     console.log(

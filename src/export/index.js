@@ -7,10 +7,12 @@
  * their inputs.
  */
 
-import { alignText, fromResult, allWords } from '../ocr/document';
+import { alignText, fromResult, allWords, toText } from '../ocr/document';
 import { hasGeometry } from '../ocr/geometry';
 import { buildSearchablePdf } from './pdf';
 import { buildGroundTruthZip, planGroundTruth } from './groundTruth';
+import { buildDocx } from './docx';
+import { detectStructure, structureToMarkdown } from '../ocr/structure';
 import { dataUrlToBytes, downloadBlob } from './bytes';
 
 export { downloadBlob } from './bytes';
@@ -86,6 +88,59 @@ export async function exportSearchablePdf(pages, { filename = 'ocr.pdf', title =
   const bytes = buildSearchablePdf(pdfPages, { title });
   downloadBlob(bytes, filename, 'application/pdf');
   return { pages: pdfPages.length };
+}
+
+const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Structure (headings, paragraphs, tables) for one page.
+ *
+ * Geometry is used only while it still describes the user's text: once their
+ * edits no longer line up with the recognised words (`alignText` then keeps
+ * the old words), the structure would carry stale text, so the page falls back
+ * to its own paragraphs — blank-line separated, lines within one joined.
+ *
+ * @param {ExportPage} page
+ * @param {{direction?: 'rtl'|'ltr'}} [options]
+ * @returns {import('../ocr/structure').StructureBlock[]}
+ */
+export function pageStructure(page, { direction = 'rtl' } = {}) {
+  const doc = pageDocument(page);
+  if (doc && squash(toText(doc)) === squash(page.text)) {
+    const blocks = detectStructure(doc.lines, { direction });
+    if (blocks.length) return blocks;
+  }
+  return String(page.text ?? '')
+    .split(/\n\s*\n/)
+    .map((chunk) => chunk.split('\n').map((l) => l.trim()).filter(Boolean).join(' '))
+    .filter(Boolean)
+    .map((text) => ({ type: 'paragraph', text }));
+}
+
+/**
+ * Build and download a Word document, one page of OCR per Word page.
+ *
+ * @param {ExportPage[]} pages
+ * @param {{filename?: string, title?: string, direction?: 'rtl'|'ltr'}} [options]
+ */
+export function exportDocx(pages, { filename = 'ocr.docx', title = 'OCR', direction = 'rtl' } = {}) {
+  const structured = pages.map((page) => pageStructure(page, { direction }));
+  const bytes = buildDocx(structured, { title });
+  downloadBlob(bytes, filename, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  return { pages: structured.length, tables: structured.flat().filter((b) => b.type === 'table').length };
+}
+
+/**
+ * Build and download Markdown, pages separated by a horizontal rule.
+ *
+ * @param {ExportPage[]} pages
+ * @param {{filename?: string, direction?: 'rtl'|'ltr'}} [options]
+ */
+export function exportMarkdown(pages, { filename = 'ocr.md', direction = 'rtl' } = {}) {
+  const markdown = pages
+    .map((page) => structureToMarkdown(pageStructure(page, { direction })))
+    .join('\n\n---\n\n');
+  downloadBlob(`${markdown}\n`, filename, 'text/markdown;charset=utf-8');
 }
 
 /**

@@ -38,13 +38,23 @@ text so any surprising number can be traced.
 | degraded | 3.3% | 8.4% | seed | 31% | 13% | 8% | 9% | 4 ms |
 | | | | wiki | 63% | 62% | 48% | 57% | 152 ms |
 
+### Skipped-line recovery
+
+Re-reading gaps where Tesseract returned no lines (`src/ocr/recovery.js`,
+default since this change; `--no-recover` turns it off in the benchmark):
+
+| condition | CER before | CER after | lines recovered | OCR time/page |
+|---|---|---|---|---|
+| clean | 3.4% | 2.3% | 3 | 974 → 991 ms |
+| degraded | 3.3% | 2.7% | 3 | 938 → 955 ms |
+
 Synthetic pages with one font are easier than real scans; treat these as a
 regression baseline, not a claim about book accuracy. Run `--gt-dir` on real
 corrected pages for that.
 
 Observations from the per-sample output:
 
-- On one clean page Tesseract's segmentation dropped most of a wrapped line. Line drops are
-  the largest single error source — a target for layout work.
+- Tesseract's segmentation sometimes drops whole lines inside a text block.
+  That was the largest single error source; recovery now re-reads those gaps.
 - Tesseract's `uig` model reads the Arabic comma ، as `›`; the engine now
   suggests ، for it (never applied automatically).
