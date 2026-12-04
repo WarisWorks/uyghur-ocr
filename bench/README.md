@@ -29,19 +29,22 @@ npm run bench -- --gt-dir path/to/ground-truth-export     # real scans: name.png
 Results go to `bench/results/*.json` (git-ignored), including per-sample OCR
 text so any surprising number can be traced.
 
-## Results (3 synthetic pages — small sample, indicative only)
+## Results (20 synthetic pages, 160 sentences, ~1,900 words per condition)
 
 | condition | CER | WER | lexicon | recall | precision | top-1 | top-5 | analyse/page |
 |---|---|---|---|---|---|---|---|---|
-| clean | 9.9% | 15.6% | seed (344) | 26% | 12% | 4% | 4% | 15 ms |
-| | | | wiki (60k) | 70% | 70% | 48% | 56% | 225 ms |
-| degraded | 3.2% | 11.0% | seed | 28% | 15% | 6% | 9% | 5 ms |
-| | | | wiki | 59% | 76% | 31% | 47% | 210 ms |
+| clean | 3.4% | 7.8% | seed (344) | 29% | 11% | 8% | 11% | 5 ms |
+| | | | wiki (60k) | 77% | 63% | 60% | 69% | 142 ms |
+| degraded | 3.3% | 8.4% | seed | 31% | 13% | 8% | 9% | 4 ms |
+| | | | wiki | 63% | 62% | 48% | 57% | 152 ms |
+
+Synthetic pages with one font are easier than real scans; treat these as a
+regression baseline, not a claim about book accuracy. Run `--gt-dir` on real
+corrected pages for that.
 
 Observations from the per-sample output:
 
-- The clean/degraded CER gap is page variance, not a real effect: on one clean
-  page Tesseract's segmentation dropped most of a wrapped line. Line drops are
+- On one clean page Tesseract's segmentation dropped most of a wrapped line. Line drops are
   the largest single error source — a target for layout work.
 - Tesseract's `uig` model reads the Arabic comma ، as `›`; the engine now
   suggests ، for it (never applied automatically).
