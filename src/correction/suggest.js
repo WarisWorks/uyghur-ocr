@@ -13,8 +13,9 @@
  */
 
 import { describeNormalization, findAmbiguousCharacters, normalize } from './normalize';
-import { getLexicon } from './lexicon';
+import { getLexicon, lookalikeSwaps } from './lexicon';
 import { explainDifference } from './confusions';
+import { editDistance, similarity } from './distance';
 import { reattach, segment } from './morphology';
 import { applyEdits, isArabicScript, isNumeric, tokenize } from './tokenize';
 
@@ -26,12 +27,29 @@ import { applyEdits, isArabicScript, isNumeric, tokenize } from './tokenize';
  */
 const MIN_SIMILARITY = 0.6;
 
+/** Letters Tesseract reads for a word-initial ئ, and what that slip costs. */
+const INITIAL_HAMZA_MISREADS = new Set(['گ', 'ك', 'ق']);
+const INITIAL_HAMZA_COST = 0.3;
+
+/**
+ * Ranking handicap for forms found only by swapping a letter and recognised
+ * only through their suffixes: a fallback for when no attested word is close.
+ */
+const SWAP_PENALTY = 0.05;
+
 /**
  * Ranking bonus for words in the user's personal dictionary. Small enough that
  * a clearly closer seed word still wins; large enough to break the frequent
  * near-ties between single-substitution candidates.
  */
 const PREFERRED_BONUS = 0.05;
+
+/**
+ * Ranking bonus for common words, scaled by `Lexicon#commonness` (0..1). Kept
+ * below PREFERRED_BONUS so a word the user confirmed still beats a merely
+ * frequent one, and well below the similarity gap of one extra edit.
+ */
+const FREQUENCY_BONUS = 0.03;
 
 /** Words shorter than this produce too many equally-plausible neighbours. */
 const MIN_WORD_LENGTH = 3;
@@ -165,23 +183,46 @@ export function suggestFor(word, lexicon = getLexicon()) {
     consider(neighbour.word, neighbour.similarity, word);
   }
 
+  // Tesseract reads a word-initial ئ as گ، ك or ق (گۇنىڭ for ئۇنىڭ). The
+  // general distance prices that as a full substitution, so search from the
+  // repaired spelling as well, charging the slip as a cheap one.
+  if (INITIAL_HAMZA_MISREADS.has(word[0])) {
+    const repaired = 'ئ' + word.slice(1);
+    for (const neighbour of lexicon.neighbours(repaired, { limit: 3 })) {
+      const distance = neighbour.distance + INITIAL_HAMZA_COST;
+      consider(neighbour.word, similarity(word, neighbour.word, distance), word);
+    }
+  }
+
   // Correcting the stem of an inflected word: كىتاپلىرىم → كىتابلىرىم, by
   // finding كىتاب near كىتاپ and putting the suffixes back.
   for (const segmentation of segment(word)) {
     if (!segmentation.suffixes.length) continue;
     for (const neighbour of lexicon.neighbours(segmentation.stem, { limit: 3 })) {
       if (neighbour.word === segmentation.stem) continue;
-      consider(
-        reattach(neighbour.word, segmentation.suffixes),
-        neighbour.similarity,
-        segmentation.stem,
-      );
+      const candidate = reattach(neighbour.word, segmentation.suffixes);
+      // The rebuilt form must itself be recognised: a corrected stem can clash
+      // with the original suffixes' harmony (گۇرۇھش، ئورۇنلاشتۇرۇشڭ).
+      if (!knows(lexicon, candidate)) continue;
+      consider(candidate, neighbour.similarity, segmentation.stem);
+    }
+  }
+
+  // Inflected forms the lexicon never saw whole (ئورۇنلاشتۇرۇڭ) are out of
+  // reach of the neighbour search; try the word with one look-alike letter
+  // swapped and keep the spellings the morphology recognises.
+  if (lexicon.analyze && lookalikeSwaps) {
+    for (const candidate of lookalikeSwaps(word)) {
+      if (found.has(candidate) || !knows(lexicon, candidate)) continue;
+      consider(candidate, similarity(word, candidate, editDistance(word, candidate)) - SWAP_PENALTY, word);
     }
   }
 
   // A word the user has confirmed before is the better guess for their
   // documents; it wins ties and near-ties against seed words.
-  const rank = (suggestion) => suggestion.similarity + (suggestion.preferred ? PREFERRED_BONUS : 0);
+  const rank = (suggestion) => suggestion.similarity
+    + (suggestion.preferred ? PREFERRED_BONUS : 0)
+    + FREQUENCY_BONUS * (lexicon.commonness?.(stemOf(suggestion.text, lexicon)) ?? 0);
   for (const suggestion of found.values()) {
     if (lexicon.isPreferred?.(suggestion.text) || lexicon.isPreferred?.(stemOf(suggestion.text, lexicon))) {
       suggestion.preferred = true;
@@ -191,6 +232,11 @@ export function suggestFor(word, lexicon = getLexicon()) {
   return [...found.values()]
     .sort((a, b) => rank(b) - rank(a) || a.text.localeCompare(b.text))
     .slice(0, 5);
+}
+
+/** Whether the lexicon recognises a form, through its suffixes if need be. */
+function knows(lexicon, text) {
+  return lexicon.analyze ? lexicon.analyze(text).known : lexicon.has(text);
 }
 
 /** The stem a known surface form was recognised through, if any. */

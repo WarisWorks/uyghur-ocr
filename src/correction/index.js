@@ -17,6 +17,7 @@
 export { normalize, describeNormalization, findAmbiguousCharacters } from './normalize';
 export { analyze, suggestFor, applyCorrections, applyTopSuggestions } from './suggest';
 export { Lexicon, getLexicon, loadLexicon, resetLexicon, addLexiconInitializer } from './lexicon';
+export { parseLexiconTsv, ensureFullLexicon, DEFAULT_LEXICON_URL } from './lexiconLoader';
 export { segment, candidateStems, reattach } from './morphology';
 export { tokenize, words, applyEdits, isArabicScript, isNumeric } from './tokenize';
 export { editDistance, similarity } from './distance';

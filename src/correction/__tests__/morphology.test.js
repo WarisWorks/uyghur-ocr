@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { segment, candidateStems, reattach } from '../morphology';
+import { segment, candidateStems, reattach, stemHarmony, suffixHarmony, harmonizes, verbRoots, particleHosts, unraise, attachesCleanly } from '../morphology';
 
 /** Does any analysis of `word` reduce it to `stem`? */
 const reducesTo = (word, stem) => candidateStems(word).includes(stem);
@@ -101,5 +101,92 @@ describe('reattach', () => {
 
   it('returns the stem unchanged when nothing was peeled', () => {
     expect(reattach('كىتاب', [])).toBe('كىتاب');
+  });
+});
+
+describe('vowel harmony', () => {
+  it('classifies stems by their last full vowel, then by velars', () => {
+    expect(stemHarmony('دوست')).toBe('back');
+    expect(stemHarmony('كۆز')).toBe('front');
+    expect(stemHarmony('قىز')).toBe('back');
+    expect(stemHarmony('كىم')).toBe('front');
+    expect(stemHarmony('بىر')).toBe(null);
+    expect(stemHarmony('مۇمكىنچىلىك')).toBe('front');
+    expect(stemHarmony('ئېقىمىدىكى')).toBe('front');
+  });
+
+  it('classifies suffix forms, leaving neutral and invariant ones open', () => {
+    expect(suffixHarmony('لار')).toBe('back');
+    expect(suffixHarmony('لەر')).toBe('front');
+    expect(suffixHarmony('ۈم')).toBe('front');
+    expect(suffixHarmony('غا')).toBe('back');
+    expect(suffixHarmony('نىڭ')).toBe(null);
+    expect(suffixHarmony('دەك')).toBe(null);
+    expect(suffixHarmony('كەن')).toBe(null);
+  });
+
+  it('rejects rounded-vowel slips that segment cleanly', () => {
+    expect(harmonizes('دوست', [{ suffix: 'ۇم' }])).toBe(true);
+    expect(harmonizes('دوست', [{ suffix: 'ۈم' }])).toBe(false);
+    expect(harmonizes('كىتاب', [{ suffix: 'دا' }, { suffix: 'لار' }])).toBe(true);
+    expect(harmonizes('كىتاب', [{ suffix: 'دە' }, { suffix: 'لار' }])).toBe(false);
+    expect(harmonizes('بىر', [{ suffix: 'گە' }])).toBe(true);
+  });
+});
+
+describe('verbRoots', () => {
+  const roots = (w) => verbRoots(w).map((r) => r.root);
+
+  it('strips person, mood and evidential endings to the root', () => {
+    expect(roots('ئىزدەيسىز')).toContain('ئىزدە');
+    expect(roots('يارىمايدىكەن')).toContain('يارىما');
+    expect(roots('قوللانسىڭىز')).toContain('قوللان');
+    expect(roots('سۈرگىلى')).toContain('سۈر');
+  });
+
+  it('lists everyday forms of each root to look up', () => {
+    const r = verbRoots('ئىزدەيسىز').find((x) => x.root === 'ئىزدە');
+    expect(r.forms).toContain('ئىزدەيدۇ');
+    expect(r.forms).toContain('ئىزدەش');
+  });
+
+  it('skips roots that clash with a harmonising ending', () => {
+    expect(roots('سۇرگىلى')).not.toContain('سۇر');
+  });
+});
+
+describe('particleHosts', () => {
+  it('removes the particle, undoing vowel raising', () => {
+    const hosts = particleHosts('قىلغاندىلا').map((h) => h.host);
+    expect(hosts).toContain('قىلغاندى');
+    expect(hosts).toContain('قىلغاندا');
+    expect(particleHosts('ئىشىنىپلا').map((h) => h.host)).toEqual(['ئىشىنىپ']);
+  });
+});
+
+describe('unraise', () => {
+  it('restores the last-syllable vowel a suffix raised', () => {
+    expect(unraise('مەسىلى')).toContain('مەسىلە');
+    expect(unraise('قەپىس')).toContain('قەپەس');
+    expect(unraise('قەدىرلى')).toContain('قەدىرلە');
+  });
+
+  it('leaves short stems and earlier syllables alone', () => {
+    expect(unraise('سىي')).toEqual([]);
+    expect(unraise('كىتاب')).toEqual([]);
+  });
+});
+
+describe('attachesCleanly', () => {
+  it('matches possessive shape to how the stem ends', () => {
+    expect(attachesCleanly('كىتاب', [{ suffix: 'ىم' }])).toBe(true);
+    expect(attachesCleanly('كىتاب', [{ suffix: 'م' }])).toBe(false);
+    expect(attachesCleanly('ئانا', [{ suffix: 'م' }])).toBe(true);
+    expect(attachesCleanly('ئانا', [{ suffix: 'ىم' }])).toBe(false);
+    expect(attachesCleanly('ئورۇنلاشتۇرۇش', [{ suffix: 'ڭ' }])).toBe(false);
+  });
+
+  it('checks only the suffix next to the stem', () => {
+    expect(attachesCleanly('كىتاب', [{ suffix: 'دا' }, { suffix: 'ىم' }])).toBe(true);
   });
 });

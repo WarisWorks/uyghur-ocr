@@ -12,6 +12,7 @@
  */
 
 import { createWorker, PSM } from 'tesseract.js';
+import { recoverMissedLines } from './recovery';
 import { assetPaths } from './assets';
 import { analyzeLayout, directionFor } from './layout';
 
@@ -37,6 +38,9 @@ export const SEGMENTATION_MODES = [
 ];
 
 const DEFAULT_MODE = 'auto';
+
+/** Modes that segment a whole page, where skipped lines can happen. */
+const RECOVERY_MODES = new Set(['auto', 'columns', 'block']);
 
 /** @type {{ worker: import('tesseract.js').Worker, language: string } | null} */
 let cached = null;
@@ -107,6 +111,8 @@ export async function terminateWorker() {
  * @param {{width: number, height: number}} [options.imageSize]
  * @param {string[]} [options.preprocessSteps]
  * @param {boolean} [options.pdf]                also return a searchable-PDF byte array
+ * @param {boolean} [options.recover]            re-read gaps where whole lines were skipped
+ *                                               (page/columns/block modes; see recovery.js)
  * @returns {Promise<import('./types').OcrResult & {pdf?: number[]}>}
  */
 export async function recognize(image, {
@@ -116,6 +122,7 @@ export async function recognize(image, {
   imageSize,
   preprocessSteps,
   pdf = false,
+  recover = true,
 } = {}) {
   const started = Date.now();
   const worker = await getWorker(language, onProgress);
@@ -123,13 +130,19 @@ export async function recognize(image, {
   const segmentation = SEGMENTATION_MODES.find((m) => m.id === mode) ?? SEGMENTATION_MODES[0];
   await worker.setParameters({ tessedit_pageseg_mode: segmentation.psm });
 
-  const { data } = await worker.recognize(
+  let { data } = await worker.recognize(
     image,
     {},
     // `blocks` carries the per-word geometry the correction editor needs; the
     // other renderers are skipped because generating them is not free.
     { text: true, blocks: true, hocr: false, tsv: false, pdf },
   );
+
+  // The searchable PDF Tesseract rendered above does not include recovered
+  // lines, so recovery is skipped when the caller asked for it.
+  if (recover && !pdf && RECOVERY_MODES.has(segmentation.id)) {
+    data = await recoverMissedLines(worker, image, data, { restorePsm: segmentation.psm });
+  }
 
   const normalized = applyReadingOrder(normalize(data), {
     mode: segmentation.id,
@@ -144,6 +157,7 @@ export async function recognize(image, {
     durationMs: Date.now() - started,
     imageSize: imageSize ?? { width: 0, height: 0 },
     preprocessSteps: preprocessSteps ?? [],
+    recoveredLines: data.recoveredLines ?? 0,
     ...(pdf && data.pdf ? { pdf: data.pdf } : {}),
   };
 }

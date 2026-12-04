@@ -16,3 +16,7 @@ public/tesseract
 *.log
 .vscode
 .idea
+
+# Benchmark model cache and run outputs
+bench/.cache
+bench/results

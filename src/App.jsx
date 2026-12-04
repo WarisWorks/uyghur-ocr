@@ -19,7 +19,8 @@ import {
 } from './ai';
 import { userDictionary } from './correction';
 import { openPdf, isPdfFile } from './pdf/render';
-import { exportSearchablePdf, exportGroundTruth, downloadBlob } from './export';
+import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob } from './export';
+import { directionFor } from './ocr/layout';
 import {
   loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
 } from './storage/history';
@@ -29,6 +30,7 @@ import BoxEditor from './components/BoxEditor';
 import PageStrip from './components/PageStrip';
 import ScriptSwitch from './components/ScriptSwitch';
 import ExportMenu from './components/ExportMenu';
+import { consumeShareParam, takeSharedFiles } from './pwa/share';
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
@@ -404,6 +406,14 @@ function App() {
   // Paste from clipboard
   const processFilesRef = useRef(processFiles);
   useEffect(() => { processFilesRef.current = processFiles; });
+
+  // Files shared into the installed app arrive through the service worker.
+  useEffect(() => {
+    if (!consumeShareParam()) return;
+    takeSharedFiles()
+      .then((files) => { if (files.length) processFilesRef.current(files); })
+      .catch((error) => console.warn('[pwa] could not read shared files', error));
+  }, []);
   useEffect(() => {
     const handlePaste = (e) => {
       const items = e.clipboardData?.items;
@@ -671,6 +681,23 @@ function App() {
     const prepared = exportPages();
     if (!prepared.length) return;
     await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
+  };
+
+  /** Pages for structured text exports: images are not needed, only text and boxes. */
+  const structuredPages = () => pagesRef.current
+    .filter((p) => p.text?.trim())
+    .map((p) => ({ text: p.text, result: p.preprocessInfo ? p.ocrResult : null, doc: p.doc }));
+
+  const downloadDocx = () => {
+    const prepared = structuredPages();
+    if (!prepared.length) return;
+    exportDocx(prepared, { filename: `${baseName}.docx`, title: baseName, direction: directionFor(language) });
+  };
+
+  const downloadMarkdown = () => {
+    const prepared = structuredPages();
+    if (!prepared.length) return;
+    exportMarkdown(prepared, { filename: `${baseName}.md`, direction: directionFor(language) });
   };
 
   const downloadGroundTruth = async () => {
@@ -1385,6 +1412,8 @@ function App() {
                     darkMode={darkMode}
                     pageCount={pages.length}
                     onText={downloadText}
+                    onDocx={downloadDocx}
+                    onMarkdown={downloadMarkdown}
                     onPdf={downloadSearchablePdf}
                     onGroundTruth={downloadGroundTruth}
                     canGroundTruth={groundTruthAvailable}

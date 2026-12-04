@@ -62,10 +62,27 @@ a dictionary. Two safeguards follow from that and are enforced in code:
    surfaced, and only as a suggestion.
 2. Lexicon-derived changes are never applied automatically.
 
-Replacing it with a real word list (`loadLexicon()` in
-`src/correction/lexicon.js`) is the single highest-value improvement available
-to the correction engine. A list of 20–30k roots, paired with the morphology
-module, is what it is designed for.
+### Full lexicon (`public/lexicon/ug-wiki.tsv`)
+
+The app now loads a 60,000-word frequency list on first use of the text check
+(`ensureFullLexicon()` in `src/correction/lexiconLoader.js`), keeping the seed
+as a fallback when offline on first visit. It is built reproducibly from the
+Uyghur Wikipedia dump by `npm run build:lexicon -- <dump.xml.bz2>`, keeping
+word forms made only of the 32 Uyghur letters plus ئ that occur at least 3
+times. It covers about 91% of word tokens in the corpus. Frequencies break ties
+between equally close suggestions.
+
+Limitations, stated plainly:
+
+- **Not reviewed by a native speaker.** Wikipedia contains typos and variant
+  spellings; any that recur three or more times are in the list, and a word
+  in the list is never flagged. (Example: كىتاپ passes, so it is not offered
+  the standard كىتاب.) A reviewed list would remove that blind spot.
+- Inflected forms, not roots: the morphology module still handles forms the
+  list has not seen.
+
+Both safeguards above still apply to the full list. Its effect is measured by
+the benchmark in `bench/` — see `bench/README.md`.
 
 ## Verification note
 

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileText, FileDown, Database, Loader2 } from 'lucide-react';
+import { Download, FileText, FileDown, FileType, Hash, Database, Loader2 } from 'lucide-react';
 
 /**
- * Download menu: plain text, searchable PDF, and training data.
+ * Download menu: plain text, Word, Markdown, searchable PDF, and training data.
  *
  * Sits where the single download button was, with the same footprint; the
  * menu opens below it. Each item runs asynchronously (PDF pages are encoded,
  * line crops are cut) and shows its own spinner while it does.
  */
-export default function ExportMenu({ darkMode, onText, onPdf, onGroundTruth, canGroundTruth, pageCount }) {
+export default function ExportMenu({
+  darkMode, onText, onDocx, onMarkdown, onPdf, onGroundTruth, canGroundTruth, pageCount,
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(null);
   const ref = useRef(null);
@@ -44,6 +46,20 @@ export default function ExportMenu({ darkMode, onText, onPdf, onGroundTruth, can
       label: 'Text (.txt)',
       hint: pageCount > 1 ? `All ${pageCount} pages` : 'Plain UTF-8 text',
       action: onText,
+    },
+    {
+      id: 'docx',
+      icon: FileType,
+      label: 'Word (.docx)',
+      hint: 'Headings, paragraphs and tables kept',
+      action: onDocx,
+    },
+    {
+      id: 'md',
+      icon: Hash,
+      label: 'Markdown (.md)',
+      hint: 'Structured text with tables',
+      action: onMarkdown,
     },
     {
       id: 'pdf',

@@ -1,8 +1,8 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   SpellCheck, Check, X, Sparkles, ChevronDown, ChevronUp, BookPlus, BookOpen, Download, Trash2,
 } from 'lucide-react';
-import { analyze, normalize, applyCorrections, userDictionary } from '../correction';
+import { analyze, normalize, applyCorrections, userDictionary, ensureFullLexicon, getLexicon } from '../correction';
 import { downloadBlob } from '../export/bytes';
 
 /** Re-render when the personal dictionary changes; its size is the version. */
@@ -12,6 +12,23 @@ function useDictionarySize() {
     () => userDictionary.size,
     () => 0,
   );
+}
+
+/**
+ * Load the 60k-word lexicon in the background the first time the panel shows.
+ * Until it arrives (or if it cannot), analysis runs against the bundled seed;
+ * the returned size changes when the swap happens, which re-runs analysis.
+ */
+function useLexiconSize() {
+  const [size, setSize] = useState(() => getLexicon().size);
+  useEffect(() => {
+    let live = true;
+    ensureFullLexicon().then((lexicon) => {
+      if (live && lexicon) setSize(lexicon.size);
+    });
+    return () => { live = false; };
+  }, []);
+  return size;
 }
 
 /**
@@ -29,13 +46,14 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(() => new Set());
   const dictionarySize = useDictionarySize();
+  const lexiconSize = useLexiconSize();
 
   // Analysis is pure and reasonably cheap, but it runs over every word, so it
   // is recomputed only when the text — or what the lexicon knows — changes.
   // `dictionarySize` is not read inside: it stands in for the lexicon, which
   // the personal dictionary mutates in place.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const analysis = useMemo(() => analyze(text), [text, dictionarySize]);
+  const analysis = useMemo(() => analyze(text), [text, dictionarySize, lexiconSize]);
 
   const visibleIssues = analysis.issues.filter((issue) => !dismissed.has(issueKey(issue)));
   const normalizationCount = analysis.normalizations.reduce((sum, n) => sum + n.count, 0);
@@ -56,7 +74,7 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
     if (issue.type === 'unknown-word') userDictionary.learn(suggestion.text);
   };
 
-  // The flagged word is right; the seed lexicon just does not know it.
+  // The flagged word is right; the lexicon just does not know it.
   const acceptAsWord = (issue) => {
     userDictionary.learn(issue.original);
   };
@@ -130,6 +148,7 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
                 Suggestions
                 <span className={`ml-2 font-normal ${mutedClass}`}>
                   Review each one — these are guesses, not corrections.
+                  {' '}Checked against {lexiconSize.toLocaleString()} words.
                 </span>
               </p>
 
