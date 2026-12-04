@@ -188,3 +188,149 @@ export function reattach(stem, suffixes) {
   // `segment` peels outermost-first, so reattaching runs in reverse.
   return [...suffixes].reverse().reduce((word, { suffix }) => word + suffix, stem);
 }
+
+const BACK_VOWELS = new Set(['ا', 'و', 'ۇ']);
+const FRONT_VOWELS = new Set(['ە', 'ۆ', 'ۈ']);
+const BACK_SUFFIX_LETTERS = new Set(['ا', 'و', 'ۇ', 'ق', 'غ']);
+const FRONT_SUFFIX_LETTERS = new Set(['ە', 'ۆ', 'ۈ', 'ك', 'گ']);
+
+/**
+ * Suffixes with a single form whatever the stem (ئادەمدەك، بالىدەك، ئۇيغۇرچە).
+ * كەن is also the evidential particle (ياخشىكەن), and a lone ا or ە is also
+ * the vocative (ھەسرەتا, "alas"), so neither is checked.
+ */
+const INVARIANT_SUFFIXES = new Set(['دەك', 'تەك', 'چە', 'كەن', 'ا', 'ە']);
+
+/** Endings after which suffixes take the front form, whatever came before. */
+const FRONT_ENDINGS = ['كى', 'لىك'];
+
+/**
+ * The harmony class of a stem: 'back', 'front', or null when it cannot be told.
+ *
+ * The last non-neutral vowel decides (ى and ې are neutral). A stem with only
+ * neutral vowels is back if it has ق، غ or خ, front if it has ك or گ, and
+ * undecided otherwise — those take either form often enough in real text
+ * that rejecting one would cost more than it saves. A stem ending in -كى or
+ * -لىك is front (ئېقىمىدىكىلەر، مۇمكىنچىلىكلەر).
+ *
+ * @param {string} stem
+ * @returns {'back'|'front'|null}
+ */
+export function stemHarmony(stem) {
+  if (FRONT_ENDINGS.some((e) => stem.endsWith(e))) return 'front';
+  for (let i = stem.length - 1; i >= 0; i--) {
+    if (BACK_VOWELS.has(stem[i])) return 'back';
+    if (FRONT_VOWELS.has(stem[i])) return 'front';
+  }
+  if (/[قغخ]/.test(stem)) return 'back';
+  if (/[كگ]/.test(stem)) return 'front';
+  return null;
+}
+
+/**
+ * The harmony class a suffix form belongs to, or null for neutral and
+ * invariant suffixes (نىڭ، نى، لىرى، دەك…).
+ *
+ * @param {string} suffix
+ * @returns {'back'|'front'|null}
+ */
+export function suffixHarmony(suffix) {
+  if (INVARIANT_SUFFIXES.has(suffix)) return null;
+  let back = false;
+  let front = false;
+  for (const ch of suffix) {
+    if (BACK_SUFFIX_LETTERS.has(ch)) back = true;
+    if (FRONT_SUFFIX_LETTERS.has(ch)) front = true;
+  }
+  if (back === front) return null;
+  return back ? 'back' : 'front';
+}
+
+/**
+ * Whether every peeled suffix agrees with the stem's vowel harmony. Catches
+ * OCR's rounded-vowel slips that would otherwise segment cleanly: دوستۈم
+ * (front ۈم on a back stem) is not a form of دوست, while دوستۇم is.
+ *
+ * @param {string} stem
+ * @param {Array<{suffix: string}>} suffixes
+ * @returns {boolean}
+ */
+export function harmonizes(stem, suffixes) {
+  const cls = stemHarmony(stem);
+  if (!cls) return true;
+  return suffixes.every(({ suffix }) => {
+    const s = suffixHarmony(suffix);
+    return s === null || s === cls;
+  });
+}
+
+/**
+ * Verb endings that Wikipedia prose rarely contains — second person, first
+ * person, imperative, conditional, evidential — so their forms are missing
+ * from a frequency list even when the verb is common. Each is stripped to the
+ * verb root, and the root is accepted if the lexicon has one of its everyday
+ * forms (ROOT_FORMS): ئىزدەيسىز is known because ئىزدەيدۇ or ئىزدەش is.
+ * @type {Array<{suffixes: string[], label: string, invariant?: boolean}>}
+ */
+export const VERB_ENDINGS = [
+  { suffixes: ['يسىز', 'ىسىز', 'يسىلەر', 'ىسىلەر'], label: '2sg-formal' },
+  { suffixes: ['يمەن', 'ىمەن', 'يمىز', 'ىمىز', 'يسەن', 'ىسەن'], label: 'present' },
+  // Invariant: يارىمايدىكەن, not *يارىمايدىكان.
+  { suffixes: ['يدىكەن', 'ىدىكەن', 'دىكەن', 'غانىكەن', 'گەنىكەن'], label: 'evidential', invariant: true },
+  { suffixes: ['سىڭىز', 'ساڭ', 'سەڭ', 'سام', 'سەم', 'ساق', 'سەك'], label: 'conditional' },
+  { suffixes: ['دىڭىز', 'تىڭىز', 'دىم', 'تىم', 'دىڭ', 'تىڭ', 'دۇق', 'تۇق', 'دۇق', 'تۇق'], label: 'past' },
+  { suffixes: ['غىلى', 'قىلى', 'گىلى', 'كىلى'], label: 'purpose' },
+  { suffixes: ['ىڭ', 'ۇڭ', 'ۈڭ', 'ڭ', 'ىڭلار', 'ىڭلەر', 'ڭلار', 'ڭلەر', 'سۇن', 'سۈن', 'ايلى', 'ەيلى', 'يلى'], label: 'imperative' },
+  { suffixes: ['ىۋاتىدۇ', 'ۋاتىدۇ', 'ىۋاتقان', 'ۋاتقان', 'ىۋېتىپ', 'ۋېتىپ'], label: 'progressive' },
+];
+
+/** Everyday forms of a verb root, any one of which shows the root is real. */
+export const ROOT_FORMS = [
+  'ىدۇ', 'يدۇ', 'ىش', 'ش', 'ۇش', 'ۈش', 'دى', 'تى', 'ىپ', 'پ', 'ۇپ', 'ۈپ',
+  'غان', 'قان', 'گەن', 'كەن', 'ماق', 'مەك', 'سا', 'سە', 'مايدۇ', 'مەيدۇ',
+];
+
+/** Clitic particles that attach to any word: ئىشىنىپلا، سەنمۇ. */
+export const PARTICLES = ['لا', 'مۇ', 'چۇ', 'غۇ'];
+
+/**
+ * Verb roots a word could have under VERB_ENDINGS, with the forms to look up
+ * for each. Roots whose harmony clashes with the ending are skipped.
+ *
+ * @param {string} word
+ * @returns {Array<{root: string, suffix: string, label: string, forms: string[]}>}
+ */
+export function verbRoots(word) {
+  const out = [];
+  for (const group of VERB_ENDINGS) {
+    for (const suffix of new Set(group.suffixes)) {
+      if (!word.endsWith(suffix)) continue;
+      const root = word.slice(0, word.length - suffix.length);
+      if (root.length < MIN_STEM_LENGTH) continue;
+      if (!group.invariant && !harmonizes(root, [{ suffix }])) continue;
+      out.push({ root, suffix, label: group.label, forms: ROOT_FORMS.map((f) => root + f) });
+    }
+  }
+  return out;
+}
+
+/**
+ * The word with a clitic particle removed, in each spelling the host may have:
+ * a final ا or ە raises to ى before the particle (قىلغاندىلا ← قىلغاندا).
+ *
+ * @param {string} word
+ * @returns {Array<{host: string, particle: string}>}
+ */
+export function particleHosts(word) {
+  const out = [];
+  for (const particle of PARTICLES) {
+    if (!word.endsWith(particle)) continue;
+    const host = word.slice(0, word.length - particle.length);
+    if (host.length < MIN_STEM_LENGTH) continue;
+    out.push({ host, particle });
+    if (host.endsWith('ى')) {
+      for (const v of ['ا', 'ە']) out.push({ host: host.slice(0, -1) + v, particle });
+    }
+  }
+  return out;
+}

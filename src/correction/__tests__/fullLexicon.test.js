@@ -182,3 +182,30 @@ describe('OCR comma artefact', () => {
     expect(issue.suggestions[0].text).toBe('،');
   });
 });
+
+describe('harmony in lookups', () => {
+  it('does not accept a disharmonic suffix on a known stem', () => {
+    const lexicon = new Lexicon(['دوست']);
+    expect(lexicon.analyze('دوستۇم').known).toBe(true);
+    expect(lexicon.analyze('دوستۈم').known).toBe(false);
+  });
+});
+
+describe('verb forms and particles in lookups', () => {
+  const lexicon = new Lexicon(['ئىزدەيدۇ', 'يارىمايدۇ', 'ئىشىنىپ', 'قىلغان']);
+
+  it('accepts second-person and evidential forms of known verbs', () => {
+    expect(lexicon.analyze('ئىزدەيسىز').known).toBe(true);
+    expect(lexicon.analyze('يارىمايدىكەن').known).toBe(true);
+  });
+
+  it('accepts a known word carrying a particle', () => {
+    expect(lexicon.analyze('ئىشىنىپلا').known).toBe(true);
+    expect(lexicon.analyze('قىلغاندىلا').known).toBe(true);
+  });
+
+  it('still rejects unknown roots', () => {
+    expect(lexicon.analyze('ئىزدۆيسىز').known).toBe(false);
+    expect(lexicon.analyze('ئىشىنىتلا').known).toBe(false);
+  });
+});

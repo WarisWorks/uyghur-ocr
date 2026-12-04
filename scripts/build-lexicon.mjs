@@ -28,6 +28,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { dropRareVowelVariants } from './lexicon-variants.mjs';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -172,7 +173,12 @@ for await (const { id, body } of pages(dumpPath)) {
   }
 }
 
-const ranked = [...counts]
+// Drop rare rounded-vowel misspellings (مۈمكىن beside مۇمكىن) so OCR making the
+// same slip is not accepted as a real word. See scripts/lexicon-variants.mjs.
+const { kept, dropped } = dropRareVowelVariants(counts);
+console.error(`dropped ${dropped.length} rare vowel-swap variants`);
+
+const ranked = [...kept]
   .filter(([, n]) => n >= MIN_COUNT)
   .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   .slice(0, MAX_WORDS);

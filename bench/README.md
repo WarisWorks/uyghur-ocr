@@ -34,9 +34,23 @@ text so any surprising number can be traced.
 | condition | CER | WER | lexicon | recall | precision | top-1 | top-5 | analyse/page |
 |---|---|---|---|---|---|---|---|---|
 | clean | 3.4% | 7.8% | seed (344) | 29% | 11% | 8% | 11% | 5 ms |
-| | | | wiki (60k) | 77% | 63% | 60% | 69% | 142 ms |
+| | | | wiki (60k) | 80% | 71% | 62% | 71% | 145 ms |
 | degraded | 3.3% | 8.4% | seed | 31% | 13% | 8% | 9% | 4 ms |
-| | | | wiki | 63% | 62% | 48% | 57% | 152 ms |
+| | | | wiki | 70% | 71% | 53% | 64% | 151 ms |
+
+### Correction accuracy work
+
+Each step replayed on the same saved OCR output (wiki lexicon, clean / degraded):
+
+| step | recall | precision | top-1 | false alarms |
+|---|---|---|---|---|
+| before | 77.0 / 62.9% | 63.5 / 62.5% | 59.8 / 48.3% | 54 / 54 |
+| drop rare vowel-swap misspellings from the lexicon (`npm run clean:lexicon`, 149 words) | 77.9 / 69.2% | 63.8 / 64.7% | 60.7 / 51.7% | 54 / 54 |
+| vowel-harmony check on stripped suffixes (دوستۈم is not a form of دوست) | 79.5 / 69.9% | 64.2 / 64.9% | 62.3 / 53.1% | 54 / 54 |
+| verb endings and particles (ئىزدەيسىز، يارىمايدىكەن، ئىشىنىپلا) | 79.5 / 69.9% | 71.3 / 71.4% | 62.3 / 53.1% | 39 / 40 |
+
+Most remaining false alarms are rare loanwords and names (سارتېرى، ئىھرام), and
+forms that need vowel raising undone (قەدىرلىدى ← قەدىرلە-).
 
 ### Skipped-line recovery
 
