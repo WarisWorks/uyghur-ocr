@@ -270,7 +270,7 @@ export function harmonizes(stem, suffixes) {
  * from a frequency list even when the verb is common. Each is stripped to the
  * verb root, and the root is accepted if the lexicon has one of its everyday
  * forms (ROOT_FORMS): ئىزدەيسىز is known because ئىزدەيدۇ or ئىزدەش is.
- * @type {Array<{suffixes: string[], label: string, invariant?: boolean}>}
+ * @type {Array<{suffixes: string[], label: string, invariant?: boolean, raisedOnly?: boolean}>}
  */
 export const VERB_ENDINGS = [
   { suffixes: ['يسىز', 'ىسىز', 'يسىلەر', 'ىسىلەر'], label: '2sg-formal' },
@@ -278,7 +278,11 @@ export const VERB_ENDINGS = [
   // Invariant: يارىمايدىكەن, not *يارىمايدىكان.
   { suffixes: ['يدىكەن', 'ىدىكەن', 'دىكەن', 'غانىكەن', 'گەنىكەن'], label: 'evidential', invariant: true },
   { suffixes: ['سىڭىز', 'ساڭ', 'سەڭ', 'سام', 'سەم', 'ساق', 'سەك'], label: 'conditional' },
-  { suffixes: ['دىڭىز', 'تىڭىز', 'دىم', 'تىم', 'دىڭ', 'تىڭ', 'دۇق', 'تۇق', 'دۇق', 'تۇق'], label: 'past' },
+  { suffixes: ['دىڭىز', 'تىڭىز', 'دىم', 'تىم', 'دىڭ', 'تىڭ', 'دۇق', 'تۇق'], label: 'past' },
+  // The plain past is common in prose, so it is only needed where the root's
+  // last vowel was raised (قەدىرلىدى ← قەدىرلە-); a bare root would let
+  // OCR slips like يۈرتى (يۈر + تى) through.
+  { suffixes: ['دى', 'تى'], label: 'past', raisedOnly: true },
   { suffixes: ['غىلى', 'قىلى', 'گىلى', 'كىلى'], label: 'purpose' },
   { suffixes: ['ىڭ', 'ۇڭ', 'ۈڭ', 'ڭ', 'ىڭلار', 'ىڭلەر', 'ڭلار', 'ڭلەر', 'سۇن', 'سۈن', 'ايلى', 'ەيلى', 'يلى'], label: 'imperative' },
   { suffixes: ['ىۋاتىدۇ', 'ۋاتىدۇ', 'ىۋاتقان', 'ۋاتقان', 'ىۋېتىپ', 'ۋېتىپ'], label: 'progressive' },
@@ -308,7 +312,11 @@ export function verbRoots(word) {
       const root = word.slice(0, word.length - suffix.length);
       if (root.length < MIN_STEM_LENGTH) continue;
       if (!group.invariant && !harmonizes(root, [{ suffix }])) continue;
-      out.push({ root, suffix, label: group.label, forms: ROOT_FORMS.map((f) => root + f) });
+      const forms = group.raisedOnly ? [] : ROOT_FORMS.map((f) => root + f);
+      // ئىشلىدىڭىز: the root ئىشلە- was raised before the ending.
+      for (const r of unraise(root)) forms.push(r, ...ROOT_FORMS.map((f) => r + f));
+      if (!forms.length) continue;
+      out.push({ root, suffix, label: group.label, forms });
     }
   }
   return out;
@@ -333,4 +341,24 @@ export function particleHosts(word) {
     }
   }
   return out;
+}
+
+const VOWELS = new Set(['ا', 'ە', 'و', 'ۇ', 'ۆ', 'ۈ', 'ې', 'ى']);
+
+/**
+ * Undo vowel raising: a stem's last ا or ە becomes ى when a suffix follows
+ * (مەسىلە → مەسىلىسى، ئىشلە → ئىشلىدى، قەپەس → قەپىسى). Given the raised stem
+ * as it appears before the suffix, returns the dictionary spellings it could
+ * come from. Only an ى in the stem's last syllable can be a raised vowel.
+ *
+ * @param {string} stem
+ * @returns {string[]}
+ */
+export function unraise(stem) {
+  // Short stems give too many accidental matches (سىي → ساي).
+  if (stem.length < 4) return [];
+  const i = stem.lastIndexOf('ى');
+  if (i < 1) return [];
+  for (let j = i + 1; j < stem.length; j++) if (VOWELS.has(stem[j])) return [];
+  return ['ا', 'ە'].map((v) => stem.slice(0, i) + v + stem.slice(i + 1));
 }

@@ -209,3 +209,34 @@ describe('verb forms and particles in lookups', () => {
     expect(lexicon.analyze('ئىشىنىتلا').known).toBe(false);
   });
 });
+
+describe('vowel raising in lookups', () => {
+  const lexicon = new Lexicon(['مەسىلە', 'قەدىرلەش']);
+
+  it('accepts suffixed forms whose stem vowel was raised', () => {
+    expect(lexicon.analyze('مەسىلىسى').known).toBe(true);
+    expect(lexicon.analyze('قەدىرلىدى').known).toBe(true);
+  });
+});
+
+describe('shadowed forms', () => {
+  const frequencies = new Map([['ئۇنىڭ', 11695], ['ئۈن', 40], ['گۇ', 20], ['ئەمما', 4446], ['كەم', 500], ['كىتاب', 900]]);
+  const lexicon = new Lexicon(frequencies.keys(), { frequencies });
+
+  it('flags a suffixed form that is one OCR slip from a very common word', () => {
+    expect(lexicon.analyze('ئۈنىڭ')).toMatchObject({ known: false, shadow: 'ئۇنىڭ' });
+  });
+
+  it('undoes a word-initial ئ read as گ or ك', () => {
+    expect(lexicon.analyze('گۇنىڭ')).toMatchObject({ known: false, shadow: 'ئۇنىڭ' });
+    expect(lexicon.analyze('كەمما')).toMatchObject({ known: false, shadow: 'ئەمما' });
+  });
+
+  it('keeps ordinary inflected forms', () => {
+    expect(lexicon.analyze('كىتابلار').known).toBe(true);
+  });
+
+  it('suggests the common word', () => {
+    expect(suggestFor('گۇنىڭ', lexicon)[0]?.text).toBe('ئۇنىڭ');
+  });
+});

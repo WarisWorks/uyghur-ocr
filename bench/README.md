@@ -34,9 +34,9 @@ text so any surprising number can be traced.
 | condition | CER | WER | lexicon | recall | precision | top-1 | top-5 | analyse/page |
 |---|---|---|---|---|---|---|---|---|
 | clean | 3.4% | 7.8% | seed (344) | 29% | 11% | 8% | 11% | 5 ms |
-| | | | wiki (60k) | 80% | 71% | 62% | 71% | 145 ms |
+| | | | wiki (60k) | 82% | 76% | 65% | 74% | 148 ms |
 | degraded | 3.3% | 8.4% | seed | 31% | 13% | 8% | 9% | 4 ms |
-| | | | wiki | 70% | 71% | 53% | 64% | 151 ms |
+| | | | wiki | 76% | 77% | 55% | 66% | 153 ms |
 
 ### Correction accuracy work
 
@@ -48,9 +48,16 @@ Each step replayed on the same saved OCR output (wiki lexicon, clean / degraded)
 | drop rare vowel-swap misspellings from the lexicon (`npm run clean:lexicon`, 149 words) | 77.9 / 69.2% | 63.8 / 64.7% | 60.7 / 51.7% | 54 / 54 |
 | vowel-harmony check on stripped suffixes (دوستۈم is not a form of دوست) | 79.5 / 69.9% | 64.2 / 64.9% | 62.3 / 53.1% | 54 / 54 |
 | verb endings and particles (ئىزدەيسىز، يارىمايدىكەن، ئىشىنىپلا) | 79.5 / 69.9% | 71.3 / 71.4% | 62.3 / 53.1% | 39 / 40 |
+| undo vowel raising (مەسىلىسى ← مەسىلە، قەدىرلىدى ← قەدىرلە-) | 78.7 / 69.9% | 75.0 / 75.2% | 61.5 / 53.1% | 32 / 33 |
+| flag suffixed forms one OCR slip from a very common word (ئۈنىڭ → ئۇنىڭ، گۇنىڭ → ئۇنىڭ) | 82.0 / 75.5% | 75.8 / 76.6% | 64.8 / 55.2% | 32 / 33 |
 
-Most remaining false alarms are rare loanwords and names (سارتېرى، ئىھرام), and
-forms that need vowel raising undone (قەدىرلىدى ← قەدىرلە-).
+The last step's threshold (the common word seen 300+ times) was the lowest at
+which every extra flag was a real error; at 100 it catches slightly more and
+adds two false alarms per condition.
+
+About half the remaining "false alarms" are misspellings in the Wikipedia
+reference text itself (دونيادا، ئشىلەپچىقىرىش، ئىپادىلنىشى), which flagging is
+right to question. The rest are rare loanwords and names (سارتېرى، ئىھرام).
 
 ### Skipped-line recovery
 

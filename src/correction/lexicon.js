@@ -8,8 +8,8 @@
  */
 
 import { editDistance, similarity } from './distance';
-import { SKELETON_CLASS, SKELETON_CLASS_COUNT } from './confusions';
-import { harmonizes, particleHosts, segment, verbRoots } from './morphology';
+import { CONFUSION_GROUPS, SKELETON_CLASS, SKELETON_CLASS_COUNT } from './confusions';
+import { harmonizes, particleHosts, segment, unraise, verbRoots } from './morphology';
 import { SEED_ROOTS, SEED_EXCEPTIONS } from './data/roots';
 
 /**
@@ -18,6 +18,34 @@ import { SEED_ROOTS, SEED_EXCEPTIONS } from './data/roots';
  * @property {number} distance
  * @property {number} similarity
  */
+
+/**
+ * See Lexicon#shadowOf. Chosen on the benchmark: at 300 every additional flag
+ * was a real OCR error; a lower count catches more errors but starts flagging
+ * correct words.
+ */
+export const SHADOW_MIN_COUNT = 300;
+
+const INITIAL_HAMZA_MISREADS = new Set(['گ', 'ك', 'ق']);
+/** Letters Tesseract confuses cheaply (cost ≤ 0.5 in CONFUSION_GROUPS). */
+const LOOKALIKES = new Map();
+for (const group of CONFUSION_GROUPS) {
+  if (group.cost > 0.5) continue;
+  for (const a of group.letters) {
+    const others = LOOKALIKES.get(a) ?? new Set();
+    for (const b of group.letters) if (b !== a) others.add(b);
+    LOOKALIKES.set(a, others);
+  }
+}
+
+/** Spellings one look-alike letter swap away. */
+function lookalikeSwaps(word) {
+  const out = [];
+  for (let i = 0; i < word.length; i++) {
+    for (const b of LOOKALIKES.get(word[i]) ?? []) out.push(word.slice(0, i) + b + word.slice(i + 1));
+  }
+  return out;
+}
 
 export class Lexicon {
   /**
@@ -104,6 +132,55 @@ export class Lexicon {
    * @returns {{known: boolean, stem: string|null, suffixes: Array<object>}}
    */
   analyze(word) {
+    const result = this.analyzeAll(word);
+    if (result.known && result.suffixes.length) {
+      const shadow = this.shadowOf(word);
+      if (shadow) return { known: false, stem: null, suffixes: [], shadow };
+    }
+    return result;
+  }
+
+  /**
+   * A very common word one cheap OCR slip away from `word`, if any.
+   *
+   * A form that is only recognised through its suffixes, never seen whole, can
+   * be an OCR error that happens to segment: ئۈنىڭ parses as ئۈن + ىڭ, but is
+   * far likelier to be ئۇنىڭ with one vowel misread. When the lexicon holds
+   * such a look-alike SHADOW_MIN_COUNT times or more, the form is flagged and
+   * the look-alike suggested; the reader decides.
+   *
+   * @param {string} word
+   * @returns {string|null}
+   */
+  shadowOf(word) {
+    if (this.maxFrequency < SHADOW_MIN_COUNT) return null;
+    let best = null;
+    let bestCount = SHADOW_MIN_COUNT - 1;
+    const consider = (candidate) => {
+      const n = this.frequencies.get(candidate) ?? 0;
+      if (n > bestCount) {
+        best = candidate;
+        bestCount = n;
+      }
+    };
+    // Up to two look-alike letter swaps (Tesseract's usual slips: ۇ/ۈ، ن/ت…).
+    // Generating them is a few hundred map lookups, far cheaper than scanning
+    // the lexicon for neighbours.
+    for (const one of lookalikeSwaps(word)) {
+      consider(one);
+      for (const two of lookalikeSwaps(one)) consider(two);
+    }
+    // Tesseract reads a word-initial ئ as گ، ك or ق (گۇنىڭ for ئۇنىڭ).
+    if (INITIAL_HAMZA_MISREADS.has(word[0])) {
+      const fixed = 'ئ' + word.slice(1);
+      consider(fixed);
+      for (const one of lookalikeSwaps(fixed)) consider(one);
+    }
+    return best === word ? null : best;
+  }
+
+  /** @private */
+  analyzeAll(word) {
     const direct = this.analyzeWithoutParticle(word);
     if (direct.known) return direct;
 
@@ -123,6 +200,16 @@ export class Lexicon {
     for (const segmentation of segmentCached(word)) {
       if (this.words.has(segmentation.stem) && harmonizes(segmentation.stem, segmentation.suffixes)) {
         return { known: true, stem: segmentation.stem, suffixes: segmentation.suffixes };
+      }
+    }
+
+    // A suffix may have raised the stem's last vowel: مەسىلىسى ← مەسىلە.
+    for (const segmentation of segmentCached(word)) {
+      if (!segmentation.suffixes.length) continue;
+      for (const stem of unraise(segmentation.stem)) {
+        if (this.words.has(stem) && harmonizes(stem, segmentation.suffixes)) {
+          return { known: true, stem, suffixes: segmentation.suffixes };
+        }
       }
     }
 

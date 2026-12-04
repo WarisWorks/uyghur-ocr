@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { segment, candidateStems, reattach, stemHarmony, suffixHarmony, harmonizes, verbRoots, particleHosts } from '../morphology';
+import { segment, candidateStems, reattach, stemHarmony, suffixHarmony, harmonizes, verbRoots, particleHosts, unraise } from '../morphology';
 
 /** Does any analysis of `word` reduce it to `stem`? */
 const reducesTo = (word, stem) => candidateStems(word).includes(stem);
@@ -161,5 +161,18 @@ describe('particleHosts', () => {
     expect(hosts).toContain('قىلغاندى');
     expect(hosts).toContain('قىلغاندا');
     expect(particleHosts('ئىشىنىپلا').map((h) => h.host)).toEqual(['ئىشىنىپ']);
+  });
+});
+
+describe('unraise', () => {
+  it('restores the last-syllable vowel a suffix raised', () => {
+    expect(unraise('مەسىلى')).toContain('مەسىلە');
+    expect(unraise('قەپىس')).toContain('قەپەس');
+    expect(unraise('قەدىرلى')).toContain('قەدىرلە');
+  });
+
+  it('leaves short stems and earlier syllables alone', () => {
+    expect(unraise('سىي')).toEqual([]);
+    expect(unraise('كىتاب')).toEqual([]);
   });
 });
