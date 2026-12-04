@@ -56,9 +56,28 @@ export const CONFUSION_GROUPS = [
   {
     // Diacritics above waw. Frequently lost on low-resolution scans, which
     // collapses four distinct vowels into one.
-    letters: ['و', 'ۇ', 'ۆ', 'ۈ', 'ۋ'],
+    letters: ['و', 'ۇ', 'ۆ', 'ۈ', 'ۋ', 'ؤ'],
     cost: 0.3,
     reason: 'waw with differing diacritics',
+  },
+  {
+    // The commonest single slip in Tesseract's Uyghur output: the two dots of
+    // ۈ/ۆ lost or added. Cheaper than a consonant's dots, so تۈرۈپ ranks تۇرۇپ
+    // (vowel marks only) above تۈزۈپ (a consonant changed). Arabic ؤ is read
+    // for ۇ in the same way.
+    letters: ['ۇ', 'ۈ'],
+    cost: 0.15,
+    reason: 'rounded vowels differing only in their dots',
+  },
+  {
+    letters: ['و', 'ۆ'],
+    cost: 0.15,
+    reason: 'rounded vowels differing only in their dots',
+  },
+  {
+    letters: ['ؤ', 'ۇ'],
+    cost: 0.15,
+    reason: 'Arabic waw with hamza read for ۇ',
   },
   {
     letters: ['ې', 'ى', 'ي'],

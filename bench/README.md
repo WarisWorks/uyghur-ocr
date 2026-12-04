@@ -34,9 +34,9 @@ text so any surprising number can be traced.
 | condition | CER | WER | lexicon | recall | precision | top-1 | top-5 | analyse/page |
 |---|---|---|---|---|---|---|---|---|
 | clean | 3.4% | 7.8% | seed (344) | 29% | 11% | 8% | 11% | 5 ms |
-| | | | wiki (60k) | 82% | 76% | 65% | 74% | 148 ms |
+| | | | wiki (60k) | 84% | 76% | 71% | 75% | 166 ms |
 | degraded | 3.3% | 8.4% | seed | 31% | 13% | 8% | 9% | 4 ms |
-| | | | wiki | 76% | 77% | 55% | 66% | 153 ms |
+| | | | wiki | 80% | 77% | 69% | 76% | 183 ms |
 
 ### Correction accuracy work
 
@@ -50,6 +50,8 @@ Each step replayed on the same saved OCR output (wiki lexicon, clean / degraded)
 | verb endings and particles (ئىزدەيسىز، يارىمايدىكەن، ئىشىنىپلا) | 79.5 / 69.9% | 71.3 / 71.4% | 62.3 / 53.1% | 39 / 40 |
 | undo vowel raising (مەسىلىسى ← مەسىلە، قەدىرلىدى ← قەدىرلە-) | 78.7 / 69.9% | 75.0 / 75.2% | 61.5 / 53.1% | 32 / 33 |
 | flag suffixed forms one OCR slip from a very common word (ئۈنىڭ → ئۇنىڭ، گۇنىڭ → ئۇنىڭ) | 82.0 / 75.5% | 75.8 / 76.6% | 64.8 / 55.2% | 32 / 33 |
+| rank vowel-mark slips (ۇ/ۈ، و/ۆ، ؤ) below consonant changes; search from a repaired word-initial ئ | 82.8 / 78.3% | 75.9 / 77.2% | 71.3 / 66.4% | 32 / 33 |
+| drop rebuilt suggestions the morphology rejects; offer look-alike forms recognised through suffixes; bare possessives (م، ڭ، سى) only after vowels | 84.4 / 79.7% | 75.7 / 76.5% | 70.5 / 69.2% | 33 / 35 |
 
 The last step's threshold (the common word seen 300+ times) was the lowest at
 which every extra flag was a real error; at 100 it catches slightly more and

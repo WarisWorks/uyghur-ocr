@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { segment, candidateStems, reattach, stemHarmony, suffixHarmony, harmonizes, verbRoots, particleHosts, unraise } from '../morphology';
+import { segment, candidateStems, reattach, stemHarmony, suffixHarmony, harmonizes, verbRoots, particleHosts, unraise, attachesCleanly } from '../morphology';
 
 /** Does any analysis of `word` reduce it to `stem`? */
 const reducesTo = (word, stem) => candidateStems(word).includes(stem);
@@ -174,5 +174,19 @@ describe('unraise', () => {
   it('leaves short stems and earlier syllables alone', () => {
     expect(unraise('سىي')).toEqual([]);
     expect(unraise('كىتاب')).toEqual([]);
+  });
+});
+
+describe('attachesCleanly', () => {
+  it('matches possessive shape to how the stem ends', () => {
+    expect(attachesCleanly('كىتاب', [{ suffix: 'ىم' }])).toBe(true);
+    expect(attachesCleanly('كىتاب', [{ suffix: 'م' }])).toBe(false);
+    expect(attachesCleanly('ئانا', [{ suffix: 'م' }])).toBe(true);
+    expect(attachesCleanly('ئانا', [{ suffix: 'ىم' }])).toBe(false);
+    expect(attachesCleanly('ئورۇنلاشتۇرۇش', [{ suffix: 'ڭ' }])).toBe(false);
+  });
+
+  it('checks only the suffix next to the stem', () => {
+    expect(attachesCleanly('كىتاب', [{ suffix: 'دا' }, { suffix: 'ىم' }])).toBe(true);
   });
 });

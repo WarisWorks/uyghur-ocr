@@ -229,7 +229,9 @@ describe('shadowed forms', () => {
 
   it('undoes a word-initial ئ read as گ or ك', () => {
     expect(lexicon.analyze('گۇنىڭ')).toMatchObject({ known: false, shadow: 'ئۇنىڭ' });
-    expect(lexicon.analyze('كەمما')).toMatchObject({ known: false, shadow: 'ئەمما' });
+    // كەم + م + ا is also ungrammatical (bare م after a consonant).
+    expect(lexicon.analyze('كەمما').known).toBe(false);
+    expect(suggestFor('كەمما', lexicon)[0]?.text).toBe('ئەمما');
   });
 
   it('keeps ordinary inflected forms', () => {
@@ -238,5 +240,33 @@ describe('shadowed forms', () => {
 
   it('suggests the common word', () => {
     expect(suggestFor('گۇنىڭ', lexicon)[0]?.text).toBe('ئۇنىڭ');
+  });
+});
+
+describe('suggestion ranking for common OCR slips', () => {
+  const frequencies = new Map([
+    ['تۇرۇپ', 3646], ['تۈزۈپ', 400], ['يۈرۈپ', 542], ['ئۇنىڭ', 11695], ['ئىراق', 900], ['بىراق', 800],
+    ['يىراق', 700], ['قۇرال', 600], ['قورال', 300], ['ئورۇنلاشتۇرۇش', 200], ['ئورۇنلاشتۇرىدۇ', 100],
+  ]);
+  const lexicon = new Lexicon(frequencies.keys(), { frequencies });
+
+  it('prefers a vowel-mark slip over a consonant change', () => {
+    expect(suggestFor('تۈرۈپ', lexicon)[0]?.text).toBe('تۇرۇپ');
+  });
+
+  it('repairs a word-initial ئ read as گ', () => {
+    expect(suggestFor('گىراق', lexicon)[0]?.text).toBe('ئىراق');
+  });
+
+  it('reads Arabic ؤ as ۇ', () => {
+    expect(suggestFor('قؤرال', lexicon)[0]?.text).toBe('قۇرال');
+  });
+
+  it('finds inflected forms the lexicon never saw whole', () => {
+    expect(suggestFor('ئورۈنلاشتۇرۇڭ', lexicon).map((s) => s.text)).toContain('ئورۇنلاشتۇرۇڭ');
+  });
+
+  it('does not offer rebuilt forms the lexicon cannot recognise', () => {
+    expect(suggestFor('ئورۈنلاشتۇرۇڭ', lexicon).map((s) => s.text)).not.toContain('ئورۇنلاشتۇرۇشڭ');
   });
 });

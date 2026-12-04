@@ -9,7 +9,7 @@
 
 import { editDistance, similarity } from './distance';
 import { CONFUSION_GROUPS, SKELETON_CLASS, SKELETON_CLASS_COUNT } from './confusions';
-import { harmonizes, particleHosts, segment, unraise, verbRoots } from './morphology';
+import { attachesCleanly, harmonizes, particleHosts, segment, unraise, verbRoots } from './morphology';
 import { SEED_ROOTS, SEED_EXCEPTIONS } from './data/roots';
 
 /**
@@ -39,7 +39,7 @@ for (const group of CONFUSION_GROUPS) {
 }
 
 /** Spellings one look-alike letter swap away. */
-function lookalikeSwaps(word) {
+export function lookalikeSwaps(word) {
   const out = [];
   for (let i = 0; i < word.length; i++) {
     for (const b of LOOKALIKES.get(word[i]) ?? []) out.push(word.slice(0, i) + b + word.slice(i + 1));
@@ -198,7 +198,7 @@ export class Lexicon {
     if (this.words.has(word)) return { known: true, stem: word, suffixes: [] };
 
     for (const segmentation of segmentCached(word)) {
-      if (this.words.has(segmentation.stem) && harmonizes(segmentation.stem, segmentation.suffixes)) {
+      if (this.words.has(segmentation.stem) && harmonizes(segmentation.stem, segmentation.suffixes) && attachesCleanly(segmentation.stem, segmentation.suffixes)) {
         return { known: true, stem: segmentation.stem, suffixes: segmentation.suffixes };
       }
     }
@@ -207,7 +207,7 @@ export class Lexicon {
     for (const segmentation of segmentCached(word)) {
       if (!segmentation.suffixes.length) continue;
       for (const stem of unraise(segmentation.stem)) {
-        if (this.words.has(stem) && harmonizes(stem, segmentation.suffixes)) {
+        if (this.words.has(stem) && harmonizes(stem, segmentation.suffixes) && attachesCleanly(stem, segmentation.suffixes)) {
           return { known: true, stem, suffixes: segmentation.suffixes };
         }
       }
