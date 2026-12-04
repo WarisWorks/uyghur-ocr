@@ -105,7 +105,7 @@ export function binarizeGlobal(img, threshold = otsuThreshold(img)) {
  * @param {import('./raster').Raster} img
  * @param {{window?: number, k?: number, r?: number}} opts
  */
-export function binarizeSauvola(img, { window = 25, k = 0.2, r = 128 } = {}) {
+export function binarizeSauvola(img, { window = 25, k = 0.2, r = 128, polarity = 'dark' } = {}) {
   const { width, height } = img;
   const gray = toGrayArray(img);
 
@@ -128,6 +128,7 @@ export function binarizeSauvola(img, { window = 25, k = 0.2, r = 128 } = {}) {
   }
 
   const half = Math.max(1, Math.floor(window / 2));
+  const light = polarity === 'auto' ? lightTextTiles(gray, width, height, window) : null;
   const out = new Uint8ClampedArray(gray.length);
   for (let y = 0; y < height; y++) {
     const y0 = Math.max(0, y - half);
@@ -147,11 +148,71 @@ export function binarizeSauvola(img, { window = 25, k = 0.2, r = 128 } = {}) {
       const mean = s / area;
       const variance = Math.max(0, sq / area - mean * mean);
       const stddev = Math.sqrt(variance);
-      const threshold = mean * (1 + k * (stddev / r - 1));
-      out[y * width + x] = gray[y * width + x] > threshold ? 255 : 0;
+      if (light && light.tiles[Math.floor(y / light.size) * light.cols + Math.floor(x / light.size)]) {
+        // Light ink on a darker ground: the same rule on inverted intensities,
+        // so the ground still comes out white and only the strokes go black.
+        const threshold = (255 - mean) * (1 + k * (stddev / r - 1));
+        out[y * width + x] = 255 - gray[y * width + x] > threshold ? 255 : 0;
+      } else {
+        const threshold = mean * (1 + k * (stddev / r - 1));
+        out[y * width + x] = gray[y * width + x] > threshold ? 255 : 0;
+      }
     }
   }
   return rasterFromGray(width, height, out);
+}
+
+/** Tiles with less spread than this are blank ground; their polarity is moot. */
+const POLARITY_MIN_STDDEV = 6;
+/** How lopsided a tile's histogram must be before it counts as light-on-dark. */
+const POLARITY_MIN_SKEW = 0.5;
+
+/**
+ * Which tiles hold light ink on a darker ground.
+ *
+ * Text strokes are thin, so within a tile the ink is the minority and pulls
+ * the intensity distribution into a tail on its own side: a negative skew for
+ * dark ink, positive for light ink. Deciding per tile rather than per page
+ * handles mixed material — pale lettering on a coloured page beside
+ * illustrations with dark outlines on white — and a global "mostly dark"
+ * test misses pages where the page colour itself is mid-grey.
+ *
+ * @param {Uint8ClampedArray|number[]} gray
+ * @param {number} width
+ * @param {number} height
+ * @param {number} size  tile edge in pixels
+ * @returns {{tiles: Uint8Array, cols: number, size: number}}
+ */
+export function lightTextTiles(gray, width, height, size) {
+  size = Math.max(8, Math.round(size));
+  const cols = Math.ceil(width / size);
+  const rows = Math.ceil(height / size);
+  const tiles = new Uint8Array(cols * rows);
+  for (let ty = 0; ty < rows; ty++) {
+    for (let tx = 0; tx < cols; tx++) {
+      const x0 = tx * size;
+      const y0 = ty * size;
+      const x1 = Math.min(width, x0 + size);
+      const y1 = Math.min(height, y0 + size);
+      let n = 0;
+      let sum = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += gray[y * width + x]; n++; }
+      const mean = sum / n;
+      let m2 = 0;
+      let m3 = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const d = gray[y * width + x] - mean;
+          m2 += d * d;
+          m3 += d * d * d;
+        }
+      }
+      const sd = Math.sqrt(m2 / n);
+      if (sd < POLARITY_MIN_STDDEV) continue;
+      if (m3 / n / (sd * sd * sd) > POLARITY_MIN_SKEW) tiles[ty * cols + tx] = 1;
+    }
+  }
+  return { tiles, cols, size };
 }
 
 /**

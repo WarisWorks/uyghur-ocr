@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   binarizeGlobal,
   binarizeSauvola,
+  lightTextTiles,
   brightnessContrast,
   grayscale,
   invert,
@@ -225,5 +226,72 @@ describe('rotate', () => {
     expect(getPixel(out, 1, 1)).toBe(255);
     // The centre still holds original content.
     expect(getPixel(out, Math.floor(out.width / 2), Math.floor(out.height / 2))).toBe(0);
+  });
+});
+
+/**
+ * A photographed coloured page: pale strokes on a mid-tone ground, next to a
+ * bright area (paper, a hand, the window behind) — the case that used to come
+ * out blank, because the page as a whole is not "mostly dark".
+ */
+function paleTextOnColouredPage() {
+  const width = 200;
+  const height = 120;
+  const gray = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let v = x < 60 ? 235 : 120; // bright surround | mid-tone page
+      // Thin pale strokes, every 12 px, on the page only.
+      if (x >= 70 && x < 190 && y % 12 < 3 && (x % 9) < 6) v = 175;
+      gray[y * width + x] = v;
+    }
+  }
+  return rasterFromGray(width, height, gray);
+}
+
+describe('binarizeSauvola polarity', () => {
+  const strokeInk = (img) => {
+    const out = toGrayArray(img);
+    let ink = 0;
+    let strokes = 0;
+    for (let y = 0; y < img.height; y++) {
+      for (let x = 70; x < 190; x++) {
+        if (y % 12 < 3 && x % 9 < 6) {
+          strokes++;
+          if (out[y * img.width + x] === 0) ink++;
+        }
+      }
+    }
+    return ink / strokes;
+  };
+
+  it('loses pale strokes with the default dark-ink assumption', () => {
+    expect(strokeInk(binarizeSauvola(paleTextOnColouredPage(), { window: 25, k: 0.25 }))).toBeLessThan(0.1);
+  });
+
+  it('keeps them as black ink on white with polarity auto', () => {
+    const img = binarizeSauvola(paleTextOnColouredPage(), { window: 25, k: 0.25, polarity: 'auto' });
+    expect(strokeInk(img)).toBeGreaterThan(0.9);
+    // The ground between strokes stays white.
+    expect(toGrayArray(img)[6 * img.width + 120]).toBe(255);
+  });
+
+  it('leaves ordinary dark text unchanged', () => {
+    const page = makeTextPage();
+    const a = toGrayArray(binarizeSauvola(page, { window: 25, k: 0.2 }));
+    const b = toGrayArray(binarizeSauvola(page, { window: 25, k: 0.2, polarity: 'auto' }));
+    expect(b).toEqual(a);
+  });
+});
+
+describe('lightTextTiles', () => {
+  it('marks tiles of light ink and not tiles of dark ink or blank ground', () => {
+    const img = paleTextOnColouredPage();
+    const { tiles, cols, size } = lightTextTiles(toGrayArray(img), img.width, img.height, 25);
+    const at = (x, y) => tiles[Math.floor(y / size) * cols + Math.floor(x / size)];
+    expect(at(120, 30)).toBe(1);
+    expect(at(20, 30)).toBe(0);
+    const dark = makeTextPage();
+    expect(lightTextTiles(toGrayArray(dark), dark.width, dark.height, 25).tiles.some(Boolean)).toBe(false);
   });
 });

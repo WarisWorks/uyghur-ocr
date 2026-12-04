@@ -258,7 +258,9 @@ export function runPipeline(input, options = {}) {
     if (plan.sauvola) {
       // Scale the window with the image so it always spans a few strokes.
       const window = Math.max(15, Math.round(plan.sauvola.window * Math.max(1, img.height / 1000)) | 1);
-      img = binarizeSauvola(img, { window, k: plan.sauvola.k });
+      // Polarity is decided per region, so pale text on a coloured page is
+      // kept even where the page as a whole is not "mostly dark".
+      img = binarizeSauvola(img, { window, k: plan.sauvola.k, polarity: 'auto' });
       steps.push(`binarize sauvola (window ${window}, k ${plan.sauvola.k})`);
     } else {
       img = binarizeGlobal(img);
