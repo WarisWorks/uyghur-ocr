@@ -201,8 +201,16 @@ export function detectStructure(lines, { direction = 'rtl' } = {}) {
     return right - left;
   };
 
+  // Word height as well as line height: a line box inflates when one glyph or
+  // mark is boxed generously, but the median word in a real heading is tall too.
+  const wordHeight = (k) => {
+    const hs = (items[k].line.words ?? []).filter((w) => usable(w.bbox)).map((w) => height(w.bbox));
+    return hs.length ? median(hs) : height(items[k].box);
+  };
+  const typicalWordHeight = median(items.map((_, k) => wordHeight(k)));
   const isHeading = (k) => tableOf[k] === -1
     && height(items[k].box) >= 1.3 * H
+    && wordHeight(k) >= 1.25 * typicalWordHeight
     && items[k].text.split(/\s+/).length <= 12;
 
   // ── Walk the lines, emitting blocks. ─────────────────────────────────────

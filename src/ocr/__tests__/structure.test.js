@@ -69,6 +69,13 @@ describe('headings', () => {
     expect(blocks[2].level).toBe(2);
   });
 
+  it('does not promote a body line whose line box is inflated but whose words are normal', () => {
+    const inflated = rtlLine(['قىسقا', 'تام', 'بىلەن'], { y: 220 });
+    inflated.bbox = { ...inflated.bbox, y1: inflated.bbox.y0 + 48 }; // line box only
+    const blocks = detectStructure([prose(100), prose(160), inflated, prose(300), prose(360)]);
+    expect(blocks.every((b) => b.type === 'paragraph')).toBe(true);
+  });
+
   it('merges a wrapped heading', () => {
     const a = rtlLine(['ئۇزۇن'], { y: 20, h: 54 });
     const b = rtlLine(['ماۋزۇ'], { y: 80, h: 54 });
