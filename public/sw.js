@@ -13,16 +13,21 @@
  *                                 refreshed when the list is rebuilt
  *   /api/*                        never cached: user content, and the answers
  *                                 must be live (availability, quota)
+ *   POST /api/share-target        files shared from another app (Web Share
+ *                                 Target) are parked in Cache Storage on the
+ *                                 device; the page picks them up from ?shared=N
  *
  * Tesseract's language models are cached by tesseract.js itself in IndexedDB;
  * the worker script and WASM core it loads are cached here, whether they come
  * from this origin (`npm run vendor:tesseract`) or the public CDN.
  */
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = `uyghur-ocr-shell-${VERSION}`;
 const ASSET_CACHE = `uyghur-ocr-assets-${VERSION}`;
 const ENGINE_CACHE = 'uyghur-ocr-engine-v1';
+const SHARE_CACHE = 'uyghur-ocr-share';
+const MAX_SHARED_FILES = 20;
 
 const SHELL_URLS = [
   '/',
@@ -51,7 +56,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  const keep = new Set([SHELL_CACHE, ASSET_CACHE, ENGINE_CACHE]);
+  const keep = new Set([SHELL_CACHE, ASSET_CACHE, ENGINE_CACHE, SHARE_CACHE]);
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(names.filter((name) => !keep.has(name)).map((name) => caches.delete(name))))
@@ -61,10 +66,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
+
+  if (request.method === 'POST' && sameOrigin && url.pathname === '/api/share-target') {
+    event.respondWith(receiveShare(request));
+    return;
+  }
+  if (request.method !== 'GET') return;
 
   if (sameOrigin && url.pathname.startsWith('/api/')) return;
 
@@ -144,4 +153,30 @@ async function networkFirst(request, cacheName, fallbackUrl) {
   } catch {
     return (await cache.match(request)) || (await cache.match(fallbackUrl)) || Response.error();
   }
+}
+
+/**
+ * Keep shared files on the device (never uploaded) and open the app, which
+ * reads them from SHARE_CACHE. Replaces any earlier share not yet picked up.
+ */
+async function receiveShare(request) {
+  let count = 0;
+  try {
+    const form = await request.formData();
+    const cache = await caches.open(SHARE_CACHE);
+    for (const key of await cache.keys()) await cache.delete(key);
+    const files = form.getAll('files').filter((f) => typeof f === 'object' && f && f.size > 0);
+    for (const file of files.slice(0, MAX_SHARED_FILES)) {
+      await cache.put(`/__shared/${count}`, new Response(file, {
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name || `shared-${count + 1}`),
+        },
+      }));
+      count += 1;
+    }
+  } catch {
+    count = 0;
+  }
+  return Response.redirect(`/?shared=${count}`, 303);
 }

@@ -30,6 +30,7 @@ import BoxEditor from './components/BoxEditor';
 import PageStrip from './components/PageStrip';
 import ScriptSwitch from './components/ScriptSwitch';
 import ExportMenu from './components/ExportMenu';
+import { consumeShareParam, takeSharedFiles } from './pwa/share';
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
@@ -405,6 +406,14 @@ function App() {
   // Paste from clipboard
   const processFilesRef = useRef(processFiles);
   useEffect(() => { processFilesRef.current = processFiles; });
+
+  // Files shared into the installed app arrive through the service worker.
+  useEffect(() => {
+    if (!consumeShareParam()) return;
+    takeSharedFiles()
+      .then((files) => { if (files.length) processFilesRef.current(files); })
+      .catch((error) => console.warn('[pwa] could not read shared files', error));
+  }, []);
   useEffect(() => {
     const handlePaste = (e) => {
       const items = e.clipboardData?.items;
