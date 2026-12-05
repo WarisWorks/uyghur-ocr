@@ -1,6 +1,6 @@
 # Uyghur orthography and morphology references
 
-Sources for the linguistic data encoded in `src/correction/` and
+Sources for the linguistic data encoded in the correction engine (now [`@uyghurcommunity/spell`](https://github.com/UyghurCommunity/uyghur-spell), extracted from `src/correction/`) and
 `api/_lib/prompt.js`. Recorded here so the claims in the code can be checked
 against something, and so a native speaker reviewing the data knows what it was
 built from.
@@ -53,7 +53,7 @@ further cases in fuller descriptions).
 
 ## Status of the bundled data
 
-**The seed lexicon in `src/correction/data/roots.js` has not been reviewed by a
+**The seed lexicon (`src/data/roots.js` in `@uyghurcommunity/spell`) has not been reviewed by a
 native speaker.** It exists so the engine has something to work against, not as
 a dictionary. Two safeguards follow from that and are enforced in code:
 
@@ -65,7 +65,7 @@ a dictionary. Two safeguards follow from that and are enforced in code:
 ### Full lexicon (`public/lexicon/ug-wiki.tsv`)
 
 The app now loads a 60,000-word frequency list on first use of the text check
-(`ensureFullLexicon()` in `src/correction/lexiconLoader.js`), keeping the seed
+(`ensureFullLexicon()` in `@uyghurcommunity/spell`), keeping the seed
 as a fallback when offline on first visit. It is built reproducibly from the
 Uyghur Wikipedia dump by `npm run build:lexicon -- <dump.xml.bz2>`, keeping
 word forms made only of the 32 Uyghur letters plus ئ that occur at least 3

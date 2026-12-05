@@ -29,7 +29,7 @@ import { chromium } from 'playwright';
 import { createWorker, PSM } from 'tesseract.js';
 
 import { analyze, loadLexicon, resetLexicon, getLexicon } from '../src/correction';
-import { parseLexiconTsv } from '../src/correction/lexiconLoader';
+import { parseLexiconTsv } from '@uyghurcommunity/spell';
 import { recoverMissedLines } from '../src/ocr/recovery';
 import { cer, wer, scoreSuggestions, sumStats } from './metrics';
 
