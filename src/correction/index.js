@@ -1,26 +1,38 @@
 /**
- * Public entry point for Uyghur text post-correction.
+ * Uyghur text post-correction for the app.
  *
- * Two independent capabilities, deliberately kept apart because they carry very
- * different risk:
+ * The engine is the published package @uyghurcommunity/spell, which grew out
+ * of this folder. This module re-exports it and adds the two app-specific
+ * pieces:
  *
- *   normalize(text)   Lossless encoding fixes — presentation forms folded to
- *                     base letters, ک → ك, tatweel and zero-width characters
- *                     removed. Safe to apply automatically.
+ *   userDictionary   the app's personal dictionary, kept in this browser's
+ *                    localStorage under the key it has always used, and
+ *                    applied to every default lexicon as it is built;
+ *   recorder         the opt-in correction-corpus scaffolding (corpus.js).
  *
- *   analyze(text)     Everything that involves a judgement: characters that are
- *                     not Uyghur but whose replacement depends on the word, and
- *                     words the lexicon does not recognise. Returns suggestions
- *                     with spans; applies nothing.
+ * Two capabilities, deliberately kept apart because they carry different risk:
+ *
+ *   normalize(text)   Lossless encoding fixes. Safe to apply automatically.
+ *   analyze(text)     Everything that involves a judgement. Returns
+ *                     suggestions with spans; applies nothing.
  */
 
-export { normalize, describeNormalization, findAmbiguousCharacters } from './normalize';
-export { analyze, suggestFor, applyCorrections, applyTopSuggestions } from './suggest';
-export { Lexicon, getLexicon, loadLexicon, resetLexicon, addLexiconInitializer } from './lexicon';
-export { parseLexiconTsv, ensureFullLexicon, DEFAULT_LEXICON_URL } from './lexiconLoader';
-export { segment, candidateStems, reattach } from './morphology';
-export { tokenize, words, applyEdits, isArabicScript, isNumeric } from './tokenize';
-export { editDistance, similarity } from './distance';
-export { CONFUSION_GROUPS, substitutionCost, areConfusable, explainDifference } from './confusions';
+import { UserDictionary, addLexiconInitializer } from '@uyghurcommunity/spell';
+
+export * from '@uyghurcommunity/spell';
 export { CorrectionRecorder, recorder } from './corpus';
-export { UserDictionary, userDictionary } from './userDictionary';
+
+/** The storage key from before the engine moved to the package, so saved words survive. */
+export const USER_DICTIONARY_KEY = 'uyghur-ocr:user-dictionary';
+
+function browserStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The app's dictionary, applied to every default lexicon as it is built. */
+export const userDictionary = new UserDictionary({ storage: browserStorage(), storageKey: USER_DICTIONARY_KEY });
+addLexiconInitializer((lexicon) => userDictionary.apply(lexicon));

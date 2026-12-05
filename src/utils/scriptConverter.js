@@ -27,7 +27,7 @@
  * decade and publisher; a dictionary, not a converter, is the right tool.
  */
 
-import { normalize } from '../correction/normalize';
+import { normalize } from '@uyghurcommunity/spell';
 
 /** @typedef {'uey' | 'uly' | 'usy'} UyghurScript */
 

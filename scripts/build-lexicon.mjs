@@ -34,8 +34,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { normalize } from '../src/correction/normalize';
-import { words as tokenWords } from '../src/correction/tokenize';
+import { normalize } from '@uyghurcommunity/spell';
+import { words as tokenWords } from '@uyghurcommunity/spell';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 

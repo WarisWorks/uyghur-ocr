@@ -35,11 +35,11 @@ function useLexiconSize() {
  * Non-destructive correction panel.
  *
  * Shows what the correction engine found and lets the user accept individual
- * suggestions. Nothing is applied without a click — see `correction/suggest.js`
+ * suggestions. Nothing is applied without a click — see `analyze` in `@uyghurcommunity/spell`
  * for why that restraint matters given the size of the bundled lexicon.
  *
  * Every accepted suggestion, and every word the user marks as correct, goes
- * into the personal dictionary (`correction/userDictionary.js`), so the same
+ * into the personal dictionary (`userDictionary` in `correction/index.js`), so the same
  * word is not flagged again and ranks first next time.
  */
 export default function CorrectionPanel({ text, darkMode, onApply }) {

@@ -2,13 +2,13 @@
  * OCR accuracy metrics.
  *
  * Plain Levenshtein, not the confusion-weighted distance in
- * `src/correction/distance.js`: these numbers are meant to be comparable with
+ * the edit distance in `@uyghurcommunity/spell`: these numbers are meant to be comparable with
  * the CER/WER figures published for other OCR systems, which all use unit
  * costs. The weighted distance is a ranking heuristic, not a metric.
  */
 
-import { normalize } from '../src/correction/normalize';
-import { words as tokenWords } from '../src/correction/tokenize';
+import { normalize } from '@uyghurcommunity/spell';
+import { words as tokenWords } from '@uyghurcommunity/spell';
 
 /** Unit-cost edit distance between two sequences (strings or arrays). */
 export function levenshtein(a, b) {

@@ -70,7 +70,7 @@ Configuration is optional and described in [.env.example](.env.example):
 |---|---|
 | `src/preprocess/` | Image analysis, deskewing and binarisation, run off the main thread |
 | `src/ocr/` | Tesseract engine wrapper, layout and structure detection, skipped-line recovery |
-| `src/correction/` | Tokeniser, lexicon, morphology, OCR-confusion model and suggestion ranking |
+| `src/correction/` | The app's spell-checking setup: the engine (tokeniser, lexicon, morphology, OCR-confusion model, suggestion ranking) is the published [`@uyghurcommunity/spell`](https://github.com/UyghurCommunity/uyghur-spell) package, plus the personal dictionary and the opt-in correction recorder |
 | `src/export/` | Text, Markdown, Word, searchable PDF and ground-truth ZIP export |
 | `src/utils/scriptConverter.js` | UEY / ULY / USY conversion |
 | `api/` | Serverless functions: the optional AI fallback and the share target |
