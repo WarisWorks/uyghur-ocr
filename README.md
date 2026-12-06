@@ -20,6 +20,10 @@ Free, open-source OCR for printed Uyghur in Arabic script. It turns photos, scan
   - a table of common OCR confusions.
 - **Personal dictionary.** Words you confirm are remembered, so corrections improve as you use it.
 - **Word-level editor.** Fix the text directly on the page image, box by box.
+- **Format for reading.** A separate reading copy of the page: *Auto*, *Article / Story* or *Poem*.
+  - It joins wrapped lines into paragraphs, using the line boxes (gaps, indents, short lines, columns). It keeps headings, lists, dialogue turns, verse lines and stanzas.
+  - It rejoins a word split at a line end only when the word list knows the joined word. Uncertain splits and stray marks are listed for review, and any line break can be joined or kept by hand.
+  - It runs in the browser only. The OCR text, the boxes and the searchable PDF stay as recognised, and *Copy formatted text* and *Formatted text (.txt)* are labelled separately.
 - **Three Uyghur scripts.** Convert the result between Arabic (UEY), Latin (ULY) and Cyrillic (USY) script.
 - **Export** as plain text, Markdown, Word (.docx) or searchable PDF.
   - You can also export a ground-truth ZIP in the [tesstrain](https://github.com/tesseract-ocr/tesstrain) format, so corrected pages become training data for better models.
@@ -71,6 +75,7 @@ Configuration is optional and described in [.env.example](.env.example):
 | `src/preprocess/` | Image analysis, deskewing and binarisation, run off the main thread |
 | `src/ocr/` | Tesseract engine wrapper, layout and structure detection, skipped-line recovery |
 | `src/correction/` | The app's spell-checking setup: the engine (tokeniser, lexicon, morphology, OCR-confusion model, suggestion ranking) is the published [`@uyghurcommunity/spell`](https://github.com/UyghurCommunity/uyghur-spell) package, plus the personal dictionary and the opt-in correction recorder |
+| `src/reading/` | Format for reading: the reading copy built from the OCR text and line boxes |
 | `src/export/` | Text, Markdown, Word, searchable PDF and ground-truth ZIP export |
 | `src/utils/scriptConverter.js` | UEY / ULY / USY conversion |
 | `api/` | Serverless functions: the optional AI fallback and the share target |
