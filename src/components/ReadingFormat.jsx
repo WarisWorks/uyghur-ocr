@@ -1,0 +1,309 @@
+import { useRef, useState } from 'react';
+import {
+  BookOpenText, Undo2, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
+} from 'lucide-react';
+import { nextOverride } from '../reading/format';
+
+/**
+ * Uyghur labels for this feature. DRAFT — written for review by a native
+ * speaker before release; the English labels beside them are authoritative
+ * until then.
+ */
+export const READING_LABELS_UG = {
+  title: 'ئوقۇشقا ماسلاشتۇرۇش',
+  original: 'ئەسلى',
+  auto: 'ئاپتوماتىك',
+  prose: 'ماقالە / ھېكايە',
+  poem: 'شېئىر',
+};
+
+const MODES = [
+  { id: 'original', label: 'Original', hint: 'The OCR text, line for line, exactly as recognised' },
+  { id: 'auto', label: 'Auto', hint: 'Uses the line boxes: joins clear prose, keeps verse and anything unclear' },
+  { id: 'prose', label: 'Article / Story', hint: 'Joins wrapped lines into paragraphs; keeps headings, lists and dialogue turns' },
+  { id: 'poem', label: 'Poem', hint: 'Keeps every verse line and the breaks between stanzas' },
+];
+
+/**
+ * The mode switch, shown next to Text check. A radio group: arrow keys move
+ * between modes, as with any radio group, and the active one is the single
+ * tab stop.
+ */
+export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel }) {
+  const refs = useRef([]);
+  const index = Math.max(0, MODES.findIndex((m) => m.id === mode));
+
+  const onKeyDown = (event) => {
+    // Left and right follow the layout: in a right-to-left page the next
+    // option sits to the left.
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const steps = {
+      ArrowDown: 1, ArrowUp: -1, ArrowLeft: rtl ? 1 : -1, ArrowRight: rtl ? -1 : 1,
+    };
+    let next;
+    if (event.key in steps) next = (index + steps[event.key] + MODES.length) % MODES.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = MODES.length - 1;
+    else return;
+    event.preventDefault();
+    onChange(MODES[next].id);
+    refs.current[next]?.focus();
+  };
+
+  const textClass = darkMode ? 'text-white' : 'text-slate-800';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+
+  return (
+    <div className={`mb-4 rounded-xl border px-4 py-3 flex items-center justify-between gap-3 flex-wrap ${
+      darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
+    }`}>
+      <span className={`text-sm flex items-center gap-2 ${textClass}`} id="reading-format-label">
+        <BookOpenText className="w-4 h-4 text-indigo-400" />
+        <span className="font-medium">Format for reading</span>
+        <span className="uyghur-text text-xs opacity-70" lang="ug" dir="rtl">{READING_LABELS_UG.title}</span>
+        {pageLabel && <span className={`text-xs ${mutedClass}`}>· {pageLabel}</span>}
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby="reading-format-label"
+        className={`inline-flex flex-wrap items-center rounded-xl p-0.5 ${darkMode ? 'bg-white/5' : 'bg-slate-100'}`}
+        onKeyDown={onKeyDown}
+      >
+        {MODES.map((m, i) => {
+          const active = m.id === mode;
+          return (
+            <button
+              key={m.id}
+              ref={(el) => { refs.current[i] = el; }}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(m.id)}
+              title={m.hint}
+              data-reading-mode={m.id}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                active
+                  ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                  : darkMode ? 'text-gray-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span dir="ltr">{m.label}</span>
+              <span className="uyghur-text text-[11px] opacity-75 leading-none" lang="ug" dir="rtl">{READING_LABELS_UG[m.id]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const DECISION_LABEL = {
+  space: 'joined with a space',
+  word: 'joined into one word (line-end hyphen removed)',
+  hyphen: 'joined, hyphen kept',
+  line: 'kept as a line break',
+  paragraph: 'kept as a paragraph break',
+};
+const SEPARATOR = { space: ' ', word: '', hyphen: '', line: '\n', paragraph: '\n\n' };
+const JOINED = new Set(['space', 'word', 'hyphen']);
+
+/**
+ * The reading copy of the page, in place of the text box while a mode other
+ * than Original is chosen. Read-only: edits go to the OCR text, and the
+ * preview follows.
+ */
+export function ReadingPreview({
+  result, darkMode, modeLabel, onBack, onToggleBreak, onResetBreaks, overrideCount,
+}) {
+  const [editBreaks, setEditBreaks] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const textClass = darkMode ? 'text-white' : 'text-slate-800';
+  const chipClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-300' : 'bg-white hover:bg-slate-100 border border-slate-200 text-slate-700';
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(result.text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Copy failed:', err);
+    }
+  };
+
+  const notes = reviewNotes(result);
+  const needsLook = notes.filter((n) => n.attention).length;
+
+  return (
+    <div data-testid="reading-preview">
+      <div className={`mb-3 flex items-center justify-between gap-2 flex-wrap text-xs ${mutedClass}`}>
+        <span dir="ltr">
+          <strong className={textClass}>{modeLabel}</strong> preview · the OCR text, its boxes and the PDF text layer are unchanged.
+          {!result.changed && ' Nothing to change on this page.'}
+        </span>
+        <span className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setEditBreaks(!editBreaks)}
+            aria-pressed={editBreaks}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${editBreaks ? 'bg-indigo-500 text-white' : chipClass}`}
+            title="Show a control at every original line end, to join it or keep the break"
+          >
+            <SeparatorHorizontal className="w-3.5 h-3.5" /> Join or keep breaks
+          </button>
+          {overrideCount > 0 && (
+            <button type="button" onClick={onResetBreaks} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
+              Reset {overrideCount} change{overrideCount === 1 ? '' : 's'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={copy}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${copied ? 'bg-green-500/20 text-green-400' : chipClass}`}
+          >
+            {copied ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Copied formatted text' : 'Copy formatted text'}
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-3 py-1.5 rounded-lg flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Back to original
+          </button>
+        </span>
+      </div>
+
+      {notes.length > 0 && (
+        <div className={`mb-3 rounded-lg text-xs ${darkMode ? 'bg-white/5' : 'bg-white border border-slate-200'}`}>
+          <button
+            type="button"
+            onClick={() => setShowReview(!showReview)}
+            aria-expanded={showReview}
+            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left ${mutedClass}`}
+          >
+            <span className="flex items-center gap-2" dir="ltr">
+              {needsLook > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />}
+              {needsLook > 0 ? `${needsLook} place${needsLook === 1 ? '' : 's'} left for you to review` : 'How this page was read'}
+            </span>
+            {showReview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {showReview && (
+            <ul className={`px-3 pb-2 space-y-1 ${mutedClass}`} dir="ltr">
+              {notes.map((note, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className={note.attention ? 'text-amber-500' : 'text-indigo-400'}>•</span>
+                  <span>
+                    {note.message}
+                    {note.quote && (
+                      <> <bdi className={`uyghur-text px-1 rounded ${darkMode ? 'bg-black/30' : 'bg-slate-100'} ${textClass}`}>{note.quote}</bdi></>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* `unicode-bidi: plaintext` gives every paragraph its own direction
+          from its first strong letter, so an English or Latin-script line
+          on a Uyghur page reads left to right while the rest reads right to
+          left. The strings themselves are never reordered. */}
+      <div
+        className={`rounded-xl p-4 min-h-56 max-h-[32rem] overflow-y-auto ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}
+      >
+        <div
+          dir="auto"
+          lang="ug"
+          className={`uyghur-text leading-relaxed text-lg whitespace-pre-wrap [unicode-bidi:plaintext] ${textClass}`}
+          data-testid="reading-text"
+          aria-label={`${modeLabel} reading copy`}
+        >
+          {result.pieces.map((piece) => {
+            if (piece.type === 'line') {
+              return (
+                <span key={`l${piece.index}`}>
+                  {piece.text}
+                  {editBreaks && piece.droppedHyphen && (
+                    <span className="line-through opacity-50" aria-label="removed line-end hyphen">{piece.droppedHyphen}</span>
+                  )}
+                </span>
+              );
+            }
+            const joined = JOINED.has(piece.decision);
+            const unsure = piece.reason === 'split-unsure' && !piece.overridden;
+            const label = `Line end ${piece.from + 1}: ${DECISION_LABEL[piece.decision]}${piece.overridden ? ' (your choice)' : ''}. Press to ${describeNext(piece)}.`;
+            return (
+              <span key={`b${piece.id}`}>
+                {editBreaks && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleBreak(piece.id, nextOverride(piece))}
+                    aria-label={label}
+                    title={label}
+                    data-break={piece.id}
+                    className={`inline-flex items-center justify-center align-middle mx-0.5 w-5 h-5 rounded text-[11px] leading-none font-sans focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                      unsure
+                        ? 'bg-amber-500/25 text-amber-400 ring-1 ring-amber-500/50'
+                        : piece.overridden
+                          ? 'bg-indigo-500 text-white'
+                          : darkMode ? 'bg-white/10 text-gray-300 hover:bg-white/20' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                    }`}
+                  >
+                    {joined ? '⌒' : '↵'}
+                  </button>
+                )}
+                {SEPARATOR[piece.decision]}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function describeNext(piece) {
+  const next = nextOverride(piece);
+  if (next === 'join-word') return 'join into one word without the hyphen';
+  if (next === 'join-hyphen') return 'join keeping the hyphen';
+  if (next === 'join') return 'join the lines';
+  return 'keep the original line break';
+}
+
+/** Plain-language notes for what the formatter did and what it left alone. */
+function reviewNotes(result) {
+  const notes = [];
+  for (const item of result.review) {
+    switch (item.kind) {
+      case 'columns':
+        notes.push({ message: `Read as ${item.text} columns, ${result.direction === 'rtl' ? 'right' : 'left'} column first, top to bottom within each.` });
+        break;
+      case 'columns-unsure':
+        notes.push({ attention: true, message: 'The page may have columns or side-by-side verse, but not clearly, so the original reading order was kept.' });
+        break;
+      case 'no-layout':
+        notes.push({ message: 'This text has no line boxes (or no longer matches them line for line), so Auto keeps the original lines. Choose Article / Story or Poem to format it.' });
+        break;
+      case 'unsure-block':
+        notes.push({ attention: true, message: `Lines ${item.lines[0] + 1}–${item.lines[item.lines.length - 1] + 1} are not clearly prose or verse, so they were kept as they are.` });
+        break;
+      case 'split-word':
+        notes.push({ attention: true, message: 'Possible split word, kept on two lines:', quote: item.text });
+        break;
+      case 'isolated':
+        notes.push({ attention: true, message: `Stray mark or number kept on its own line (line ${item.lines[0] + 1}):`, quote: item.text });
+        break;
+      case 'stray-mark':
+        notes.push({ attention: true, message: `Stray mark left in place (line ${item.lines[0] + 1}):`, quote: item.text });
+        break;
+      default:
+        break;
+    }
+  }
+  return notes;
+}

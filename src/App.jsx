@@ -17,7 +17,7 @@ import {
   shouldSuggestFallback,
   FallbackError,
 } from './ai';
-import { userDictionary } from './correction';
+import { userDictionary, getLexicon } from './correction';
 import { openPdf, isPdfFile } from './pdf/render';
 import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob } from './export';
 import { directionFor } from './ocr/layout';
@@ -26,6 +26,8 @@ import {
 } from './storage/history';
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
+import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
+import { formatForReading } from './reading/format';
 import BoxEditor from './components/BoxEditor';
 import PageStrip from './components/PageStrip';
 import ScriptSwitch from './components/ScriptSwitch';
@@ -75,6 +77,8 @@ function makePage(fields) {
   };
 }
 
+const READING_MODE_NAMES = { auto: 'Auto', prose: 'Article / Story', poem: 'Poem' };
+
 function App() {
   // Document state: pages, and which one is on screen.
   const [pages, setPages] = useState([]);
@@ -120,6 +124,10 @@ function App() {
   // Word-level box editor
   const [showBoxEditor, setShowBoxEditor] = useState(false);
 
+  // Format for reading, per page: {mode, overrides, forText}. A view of the
+  // text, never stored in it — the OCR text and boxes stay as recognised.
+  const [reading, setReading] = useState({});
+
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const historyImportRef = useRef(null);
@@ -150,6 +158,43 @@ function App() {
   }, []);
 
   const setText = useCallback((value) => patchPage(activePage, { text: value }), [activePage, patchPage]);
+
+  // ── Format for reading (current page) ──────────────────────────────────
+  const readingEntry = page ? reading[page.id] : undefined;
+  const readingMode = readingEntry?.mode ?? 'original';
+  // Join/keep choices belong to the text they were made on; once that text
+  // is edited the line numbering may have shifted, so they lapse.
+  const readingOverrides = useMemo(
+    () => (readingEntry?.forText === text ? readingEntry.overrides : {}),
+    [readingEntry, text],
+  );
+  const readingDirection = directionFor(ocrResult?.language ?? language);
+  const formatted = useMemo(() => (readingMode === 'original' ? null : formatForReading({
+    text,
+    ocrLines: ocrResult?.lines,
+    mode: readingMode,
+    direction: readingDirection,
+    overrides: readingOverrides,
+    // Only to confirm a line-end hyphen splits one word: the local word list,
+    // no network.
+    isWord: (word) => getLexicon().analyze(word).known,
+  })), [text, ocrResult, readingMode, readingDirection, readingOverrides]);
+  const setReadingMode = (mode) => {
+    if (!page) return;
+    setReading((prev) => ({ ...prev, [page.id]: { ...prev[page.id], mode } }));
+  };
+  const setBreakOverride = (id, value) => {
+    if (!page) return;
+    setReading((prev) => {
+      const entry = prev[page.id] ?? {};
+      const base = entry.forText === text ? entry.overrides : {};
+      return { ...prev, [page.id]: { ...entry, forText: text, overrides: { ...base, [id]: value } } };
+    });
+  };
+  const resetBreakOverrides = () => {
+    if (!page) return;
+    setReading((prev) => ({ ...prev, [page.id]: { ...prev[page.id], overrides: {}, forText: text } }));
+  };
 
   const scrollToContent = () => {
     mainContentRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -659,6 +704,13 @@ function App() {
       ? pages.map((p) => p.text).join(PAGE_BREAK)
       : text;
     downloadBlob(all, `${baseName}.txt`, 'text/plain;charset=utf-8');
+  };
+
+  // The reading copy of the page on screen, as its own file.
+  const downloadFormattedText = () => {
+    if (!formatted) return;
+    const suffix = isMultiPage ? `-page-${activePage + 1}` : '';
+    downloadBlob(formatted.text, `${baseName}${suffix}-formatted.txt`, 'text/plain;charset=utf-8');
   };
 
   // Keep the newest handlers reachable from the window-level shortcut listener.
@@ -1406,7 +1458,7 @@ function App() {
                     }`}
                   >
                     {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span className="text-sm">{copied ? 'Copied!' : 'Copy'}</span>
+                    <span className="text-sm">{copied ? 'Copied!' : formatted ? 'Copy original' : 'Copy'}</span>
                   </button>
                   <ExportMenu
                     darkMode={darkMode}
@@ -1417,6 +1469,8 @@ function App() {
                     onPdf={downloadSearchablePdf}
                     onGroundTruth={downloadGroundTruth}
                     canGroundTruth={groundTruthAvailable}
+                    onFormattedText={formatted ? downloadFormattedText : null}
+                    formattedLabel={formatted ? READING_MODE_NAMES[readingMode] : null}
                   />
                   <button
                     onClick={shareToWhatsApp}
@@ -1458,6 +1512,16 @@ function App() {
                 darkMode={darkMode}
                 onApply={setText}
               />
+
+              {/* Format for reading: a separate reading copy of this page. */}
+              {text.trim() && (
+                <ReadingFormatControl
+                  mode={readingMode}
+                  onChange={setReadingMode}
+                  darkMode={darkMode}
+                  pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
+                />
+              )}
 
               {/* AI fallback. Offered only where the server reports a provider is
                   configured, and never triggered automatically. */}
@@ -1530,8 +1594,22 @@ function App() {
                 </div>
               )}
 
-              {/* Text Area */}
-              <div className={`rounded-xl p-4 ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}>
+              {/* Text Area — or, while a reading format is chosen, its preview. */}
+              {formatted && (
+                <ReadingPreview
+                  result={formatted}
+                  darkMode={darkMode}
+                  modeLabel={READING_MODE_NAMES[readingMode]}
+                  onBack={() => setReadingMode('original')}
+                  onToggleBreak={setBreakOverride}
+                  onResetBreaks={resetBreakOverrides}
+                  overrideCount={Object.keys(readingOverrides).length}
+                />
+              )}
+              <div
+                className={`rounded-xl p-4 ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}
+                hidden={Boolean(formatted)}
+              >
                 <textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, FileDown, FileType, Hash, Database, Loader2 } from 'lucide-react';
 
 /**
- * Download menu: plain text, Word, Markdown, searchable PDF, and training data.
+ * Download menu: plain text, Word, Markdown, searchable PDF, and training data,
+ * plus the formatted reading copy of the page while one is shown.
  *
  * Sits where the single download button was, with the same footprint; the
  * menu opens below it. Each item runs asynchronously (PDF pages are encoded,
@@ -10,6 +11,7 @@ import { Download, FileText, FileDown, FileType, Hash, Database, Loader2 } from 
  */
 export default function ExportMenu({
   darkMode, onText, onDocx, onMarkdown, onPdf, onGroundTruth, canGroundTruth, pageCount,
+  onFormattedText, formattedLabel,
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(null);
@@ -47,6 +49,15 @@ export default function ExportMenu({
       hint: pageCount > 1 ? `All ${pageCount} pages` : 'Plain UTF-8 text',
       action: onText,
     },
+    // The reading copy, offered only while one is shown, and named as such so
+    // it is never mistaken for the OCR text.
+    ...(onFormattedText ? [{
+      id: 'formatted-txt',
+      icon: FileText,
+      label: 'Formatted text (.txt)',
+      hint: `Reading copy of this page · ${formattedLabel}`,
+      action: onFormattedText,
+    }] : []),
     {
       id: 'docx',
       icon: FileType,
