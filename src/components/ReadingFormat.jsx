@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import {
-  BookOpenText, Undo2, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
+  BookOpenText, Undo2, PencilLine, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { nextOverride } from '../reading/format';
 
@@ -114,7 +114,7 @@ const JOINED = new Set(['space', 'word', 'hyphen']);
  * preview follows.
  */
 export function ReadingPreview({
-  result, darkMode, modeLabel, onBack, onToggleBreak, onResetBreaks, overrideCount,
+  result, darkMode, modeLabel, onBack, onEdit, onToggleBreak, onResetBreaks, overrideCount,
 }) {
   const [editBreaks, setEditBreaks] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -167,6 +167,16 @@ export function ReadingPreview({
             {copied ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copied formatted text' : 'Copy formatted text'}
           </button>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
+              title="This preview is read-only. Edit the OCR text; the preview follows your edits."
+            >
+              <PencilLine className="w-3.5 h-3.5" /> Edit text
+            </button>
+          )}
           <button
             type="button"
             onClick={onBack}
