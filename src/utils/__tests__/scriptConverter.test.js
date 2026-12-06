@@ -59,7 +59,7 @@ describe('ulyToArabic', () => {
   it('reads digraphs as single letters', () => {
     expect(ulyToArabic('chay')).toBe('چاي');
     expect(ulyToArabic('ming')).toBe('مىڭ');
-    expect(ulyToArabic('shinjang')).toBe('شىنجاڭ');
+    expect(ulyToArabic('sherqiy türkistan')).toBe('شەرقىي تۈركىستان');
   });
 
   it('accepts é as an alternative spelling of ë', () => {

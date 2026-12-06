@@ -28,6 +28,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { isExcluded, mentionsExcluded } from './excluded-words.mjs';
 import { dropRareVowelVariants } from './lexicon-variants.mjs';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -179,13 +180,13 @@ const { kept, dropped } = dropRareVowelVariants(counts);
 console.error(`dropped ${dropped.length} rare vowel-swap variants`);
 
 const ranked = [...kept]
-  .filter(([, n]) => n >= MIN_COUNT)
+  .filter(([w, n]) => n >= MIN_COUNT && !isExcluded(w))
   .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   .slice(0, MAX_WORDS);
 
 // Deterministic sample of the held-out sentences, spread across the corpus
 // rather than the first N, and deduplicated.
-const uniqueBench = [...new Set(bench)];
+const uniqueBench = [...new Set(bench)].filter((line) => !mentionsExcluded(line));
 const step = Math.max(1, Math.floor(uniqueBench.length / BENCH_LINES));
 const benchSample = uniqueBench.filter((_, i) => i % step === 0).slice(0, BENCH_LINES);
 

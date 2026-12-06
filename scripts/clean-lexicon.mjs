@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isExcluded } from './excluded-words.mjs';
 import { dropRareVowelVariants } from './lexicon-variants.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +23,7 @@ const path = resolve(args.find((a) => !a.startsWith('--')) ?? resolve(ROOT, 'pub
 const counts = new Map();
 for (const line of readFileSync(path, 'utf8').split('\n')) {
   const [word, n] = line.split('\t');
-  if (word && n) counts.set(word, Number(n));
+  if (word && n && !isExcluded(word)) counts.set(word, Number(n));
 }
 
 const { kept, dropped } = dropRareVowelVariants(counts);
