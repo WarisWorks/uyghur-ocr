@@ -5,7 +5,7 @@ import {
   Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
-  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown,
+  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2,
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -79,6 +79,15 @@ function makePage(fields) {
 
 const READING_MODE_NAMES = { auto: 'Auto', prose: 'Article / Story', poem: 'Poem' };
 
+/** Uyghur labels for the edit bar. DRAFT — for native-speaker review. */
+const EDIT_LABELS_UG = {
+  edit: 'تەھرىرلەش',
+  hint: 'تېكىستنى چېكىپ بىۋاسىتە تۈزىتەلەيسىز',
+  edited: 'تۈزىتىلگەن',
+  onImage: 'رەسىم ئۈستىدە تۈزىتىش',
+  restore: 'ئەسلى نەتىجىگە قايتۇرۇش',
+};
+
 function App() {
   // Document state: pages, and which one is on screen.
   const [pages, setPages] = useState([]);
@@ -129,6 +138,7 @@ function App() {
   const [reading, setReading] = useState({});
 
   const fileInputRef = useRef(null);
+  const textAreaRef = useRef(null);
   const cameraInputRef = useRef(null);
   const historyImportRef = useRef(null);
   const dropZoneRef = useRef(null);
@@ -158,6 +168,8 @@ function App() {
   }, []);
 
   const setText = useCallback((value) => patchPage(activePage, { text: value }), [activePage, patchPage]);
+  // Whether the page's text differs from what was recognised.
+  const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
 
   // ── Format for reading (current page) ──────────────────────────────────
   const readingEntry = page ? reading[page.id] : undefined;
@@ -1601,22 +1613,78 @@ function App() {
                   darkMode={darkMode}
                   modeLabel={READING_MODE_NAMES[readingMode]}
                   onBack={() => setReadingMode('original')}
+                  onEdit={() => {
+                    setReadingMode('original');
+                    // The text box is shown again on the next render.
+                    setTimeout(() => textAreaRef.current?.focus(), 0);
+                  }}
                   onToggleBreak={setBreakOverride}
                   onResetBreaks={resetBreakOverrides}
                   overrideCount={Object.keys(readingOverrides).length}
                 />
               )}
-              <div
-                className={`rounded-xl p-4 ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}
-                hidden={Boolean(formatted)}
-              >
-                <textarea
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
-                  className={`w-full h-56 bg-transparent uyghur-text leading-relaxed text-lg resize-none focus:outline-none ${textClass}`}
-                  dir="auto"
-                />
+              <div hidden={Boolean(formatted)}>
+                {/* Edit bar: says plainly that the result is editable, and puts
+                    every way to edit it in one place. */}
+                <div className={`mb-2 flex items-center justify-between gap-2 flex-wrap text-xs ${textMutedClass}`}>
+                  <label htmlFor="result-text" className="flex items-center gap-2 cursor-text">
+                    <PencilLine className="w-4 h-4 text-indigo-400" />
+                    <span className={`font-medium ${textClass}`}>
+                      <span className="uyghur-text">{EDIT_LABELS_UG.edit}</span> · Edit
+                    </span>
+                    <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span>
+                    {isEdited && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400" data-testid="edited-badge">
+                        <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                      </span>
+                    )}
+                  </label>
+                  <span className="flex items-center gap-2 flex-wrap">
+                    {ocrResult?.lines?.length > 0 && preprocessInfo && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBoxEditor(!showBoxEditor)}
+                        aria-pressed={showBoxEditor}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+                          showBoxEditor ? 'bg-indigo-500 text-white' : iconButtonClass
+                        }`}
+                        title="Fix words one by one on the page image"
+                      >
+                        <ScanText className="w-3.5 h-3.5" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.onImage}</span>
+                      </button>
+                    )}
+                    {isEdited && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
+                            setText(ocrResult.text);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${iconButtonClass}`}
+                        title="Restore the text as it was recognised"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.restore}</span>
+                      </button>
+                    )}
+                  </span>
+                </div>
+                <div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
+                  darkMode ? 'bg-black/40 border-white/15 hover:border-white/30' : 'bg-white border-slate-300 hover:border-slate-400'
+                }`}>
+                  <textarea
+                    id="result-text"
+                    ref={textAreaRef}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                    className={`w-full h-72 min-h-40 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
+                    dir="auto"
+                    spellCheck={false}
+                  />
+                </div>
               </div>
             </div>
           )}
