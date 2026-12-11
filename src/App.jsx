@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
+import { betterResult, needsOriginalFallback } from './ocr/fallback';
 import { recognize, terminateWorker, SEGMENTATION_MODES } from './ocr/engine';
 import { allWords } from './ocr/document';
 import {
@@ -531,13 +532,32 @@ function App() {
         }
 
         // 2. Recognize.
-        const result = await recognize(ocrInput, {
+        let result = await recognize(ocrInput, {
           language,
           mode: segmentationMode,
           onProgress,
           imageSize: info ? { width: info.width, height: info.height } : undefined,
           preprocessSteps: steps,
         });
+
+        // 3. Safety net: if preprocessing left almost nothing to read, read the
+        //    original photo as well and keep the better of the two.
+        if (info && needsOriginalFallback(result)) {
+          const original = await recognize(source, { language, mode: segmentationMode, onProgress });
+          if (betterResult(result, original) === 'original') {
+            result = original;
+            info = {
+              ...info,
+              fallback: true,
+              // Word boxes are now in the original's coordinates; the box
+              // editor and ground-truth export crop from dataUrl.
+              dataUrl: source,
+              width: undefined,
+              height: undefined,
+              steps: [...info.steps, 'read the original image: the processed one gave almost no text'],
+            };
+          }
+        }
 
         const updated = {
           text: result.text,
