@@ -5,7 +5,7 @@ import {
   Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
-  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2,
+  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo,
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -28,6 +28,9 @@ import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
 import { formatForReading } from './reading/format';
+import {
+  record as recordEdit, undo as undoStep, redo as redoStep, canUndo, canRedo,
+} from './editing/history';
 import BoxEditor from './components/BoxEditor';
 import PageStrip from './components/PageStrip';
 import ScriptSwitch from './components/ScriptSwitch';
@@ -86,6 +89,8 @@ const EDIT_LABELS_UG = {
   edited: 'تۈزىتىلگەن',
   onImage: 'رەسىم ئۈستىدە تۈزىتىش',
   restore: 'ئەسلى نەتىجىگە قايتۇرۇش',
+  undo: 'ئەمەلدىن قالدۇرۇش',
+  redo: 'قايتا ئىشلىتىش',
 };
 
 function App() {
@@ -137,6 +142,10 @@ function App() {
   // text, never stored in it — the OCR text and boxes stay as recognised.
   const [reading, setReading] = useState({});
 
+  // Undo / redo per page, for the changes the text box's own undo cannot
+  // reach (suggestions, the word editor, restore). Keyed by page id.
+  const [editHistory, setEditHistory] = useState({});
+
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -167,7 +176,27 @@ function App() {
     )));
   }, []);
 
-  const setText = useCallback((value) => patchPage(activePage, { text: value }), [activePage, patchPage]);
+  /**
+   * Change the page's text, recording the previous state for Undo. `kind`
+   * 'typing' coalesces keystrokes into one step; `extra` carries fields that
+   * change with the text (the word editor's document).
+   */
+  const setText = useCallback((value, kind = 'edit', extra = {}) => {
+    if (!page) return;
+    if (value === page.text && !('doc' in extra)) return;
+    const before = { text: page.text ?? '', doc: page.doc ?? null };
+    setEditHistory((prev) => ({ ...prev, [page.id]: recordEdit(prev[page.id], before, { kind }) }));
+    patchPage(activePage, { text: value, ...extra });
+  }, [page, activePage, patchPage]);
+
+  const pageHistory = page ? editHistory[page.id] : undefined;
+  const stepEdit = useCallback((direction) => {
+    if (!page) return;
+    const step = (direction < 0 ? undoStep : redoStep)(editHistory[page.id], { text: page.text ?? '', doc: page.doc ?? null });
+    if (!step) return;
+    setEditHistory((prev) => ({ ...prev, [page.id]: step.history }));
+    patchPage(activePage, { text: step.snapshot.text, doc: step.snapshot.doc ?? null });
+  }, [page, activePage, patchPage, editHistory]);
   // Whether the page's text differs from what was recognised.
   const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
 
@@ -548,6 +577,9 @@ function App() {
           doc: null,
         };
         patchPage(index, updated);
+        // A fresh recognition starts the page's edit history over.
+        const pageId = pagesRef.current[index]?.id;
+        if (pageId) setEditHistory((prev) => ({ ...prev, [pageId]: undefined }));
         return { ...pagesRef.current[index], ...updated };
       } catch (error) {
         console.error('OCR Error:', error);
@@ -640,6 +672,14 @@ function App() {
         e.preventDefault();
         handlers.downloadText();
       }
+      // Ctrl/Cmd + Z / Shift+Z / Y: the page's edit history, outside the text
+      // box (inside it the browser's own undo handles typing).
+      const inField = ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
+      if ((e.ctrlKey || e.metaKey) && !inField && ['z', 'Z', 'y'].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === 'y' || e.shiftKey) handlers.redoEdit?.();
+        else handlers.undoEdit?.();
+      }
       // Escape to clear
       if (e.key === 'Escape') {
         setShowHistory(false);
@@ -727,7 +767,9 @@ function App() {
 
   // Keep the newest handlers reachable from the window-level shortcut listener.
   useEffect(() => {
-    shortcutHandlersRef.current = { processImage, copyToClipboard, downloadText };
+    shortcutHandlersRef.current = {
+      processImage, copyToClipboard, downloadText, undoEdit: () => stepEdit(-1), redoEdit: () => stepEdit(1),
+    };
   });
 
   /** Pages in the shape the export writers take. */
@@ -861,7 +903,7 @@ function App() {
 
   // Words the user fixed in the box editor are words the lexicon should know.
   const applyBoxEdits = (newText, doc) => {
-    patchPage(activePage, { text: newText, doc });
+    setText(newText, 'words', { doc });
     const edited = allWords(doc).filter((w) => w.edited).map((w) => w.text);
     if (edited.length) userDictionary.learn(edited);
     setShowBoxEditor(false);
@@ -1522,7 +1564,7 @@ function App() {
               <CorrectionPanel
                 text={text}
                 darkMode={darkMode}
-                onApply={setText}
+                onApply={(value) => setText(value, 'check')}
               />
 
               {/* Format for reading: a separate reading copy of this page. */}
@@ -1640,6 +1682,30 @@ function App() {
                     )}
                   </label>
                   <span className="flex items-center gap-2 flex-wrap">
+                    <span className={`inline-flex rounded-lg overflow-hidden ${iconButtonClass}`} role="group" aria-label="Edit history">
+                      <button
+                        type="button"
+                        onClick={() => stepEdit(-1)}
+                        disabled={!canUndo(pageHistory)}
+                        className="px-2.5 py-1.5 flex items-center gap-1.5 disabled:opacity-40 hover:bg-white/10"
+                        title="Undo the last change (Ctrl+Z outside the text box)"
+                        aria-label="Undo"
+                      >
+                        <Undo className="w-3.5 h-3.5 rtl:-scale-x-100" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.undo}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepEdit(1)}
+                        disabled={!canRedo(pageHistory)}
+                        className="px-2.5 py-1.5 flex items-center gap-1.5 disabled:opacity-40 hover:bg-white/10"
+                        title="Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)"
+                        aria-label="Redo"
+                      >
+                        <Redo className="w-3.5 h-3.5 rtl:-scale-x-100" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.redo}</span>
+                      </button>
+                    </span>
                     {ocrResult?.lines?.length > 0 && preprocessInfo && (
                       <button
                         type="button"
@@ -1659,7 +1725,7 @@ function App() {
                         type="button"
                         onClick={() => {
                           if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
-                            setText(ocrResult.text);
+                            setText(ocrResult.text, 'restore');
                           }
                         }}
                         className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${iconButtonClass}`}
@@ -1678,7 +1744,7 @@ function App() {
                     id="result-text"
                     ref={textAreaRef}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => setText(e.target.value, 'typing')}
                     placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
                     className={`w-full h-72 min-h-40 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"
@@ -1846,6 +1912,7 @@ function App() {
                 { key: 'Ctrl + Enter', action: 'Process image (OCR)' },
                 { key: 'Ctrl + C', action: 'Copy extracted text' },
                 { key: 'Ctrl + S', action: 'Download text file' },
+                { key: 'Ctrl + Z  /  Ctrl + Y', action: 'Undo / redo a change (outside the text box)' },
                 { key: '[  /  ]', action: 'Previous / next page' },
                 { key: '?', action: 'Show shortcuts' },
                 { key: 'Esc', action: 'Close modals' },
