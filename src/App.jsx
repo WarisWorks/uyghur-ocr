@@ -28,6 +28,7 @@ import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
 import { formatForReading } from './reading/format';
+import { readingCopy, editCopy, keepCopy } from './reading/copy';
 import {
   record as recordEdit, undo as undoStep, redo as redoStep, canUndo, canRedo,
 } from './editing/history';
@@ -220,6 +221,17 @@ function App() {
     // no network.
     isWord: (word) => getLexicon().analyze(word).known,
   })), [text, ocrResult, readingMode, readingDirection, readingOverrides]);
+  // The reader's own edits to the reading copy, per mode: kept apart from
+  // the OCR text, which feeds the PDF and must stay aligned with the scan.
+  const copyEdit = readingEntry?.copies?.[readingMode] ?? null;
+  const shownCopy = formatted ? readingCopy(formatted.text, copyEdit) : null;
+  const setCopyEdit = (next) => {
+    if (!page) return;
+    setReading((prev) => {
+      const entry = prev[page.id] ?? {};
+      return { ...prev, [page.id]: { ...entry, copies: { ...entry.copies, [readingMode]: next } } };
+    });
+  };
   const setReadingMode = (mode) => {
     if (!page) return;
     setReading((prev) => ({ ...prev, [page.id]: { ...prev[page.id], mode } }));
@@ -762,7 +774,7 @@ function App() {
   const downloadFormattedText = () => {
     if (!formatted) return;
     const suffix = isMultiPage ? `-page-${activePage + 1}` : '';
-    downloadBlob(formatted.text, `${baseName}${suffix}-formatted.txt`, 'text/plain;charset=utf-8');
+    downloadBlob(shownCopy.text, `${baseName}${suffix}-formatted.txt`, 'text/plain;charset=utf-8');
   };
 
   // Keep the newest handlers reachable from the window-level shortcut listener.
@@ -1651,7 +1663,12 @@ function App() {
               {/* Text Area — or, while a reading format is chosen, its preview. */}
               {formatted && (
                 <ReadingPreview
+                  key={`${page.id}-${readingMode}`}
                   result={formatted}
+                  copy={shownCopy}
+                  onEditCopy={(value) => setCopyEdit(editCopy(copyEdit, formatted.text, value))}
+                  onDiscardCopy={() => setCopyEdit(null)}
+                  onKeepCopy={() => setCopyEdit(keepCopy(copyEdit, formatted.text))}
                   darkMode={darkMode}
                   modeLabel={READING_MODE_NAMES[readingMode]}
                   onBack={() => setReadingMode('original')}
