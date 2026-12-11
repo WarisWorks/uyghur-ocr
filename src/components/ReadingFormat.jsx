@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  BookOpenText, Undo2, PencilLine, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
+  BookOpenText, Undo2, PencilLine, Eye, RotateCcw, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { nextOverride } from '../reading/format';
 
@@ -15,6 +15,8 @@ export const READING_LABELS_UG = {
   auto: 'ئاپتوماتىك',
   prose: 'ماقالە / ھېكايە',
   poem: 'شېئىر',
+  editCopy: 'ئوقۇش نۇسخىسىنى تەھرىرلەش',
+  editedCopy: 'تەھرىرلەنگەن نۇسخا',
 };
 
 const MODES = [
@@ -110,23 +112,36 @@ const JOINED = new Set(['space', 'word', 'hyphen']);
 
 /**
  * The reading copy of the page, in place of the text box while a mode other
- * than Original is chosen. Read-only: edits go to the OCR text, and the
- * preview follows.
+ * than Original is chosen.
+ *
+ * It starts as the formatter's output, which follows the OCR text. The
+ * reader can also edit the reading copy itself; that edited copy is kept
+ * apart from the OCR text (so the searchable PDF stays aligned with the
+ * scan), and a later change to the OCR text is reported, never merged in
+ * silently.
  */
 export function ReadingPreview({
-  result, darkMode, modeLabel, onBack, onEdit, onToggleBreak, onResetBreaks, overrideCount,
+  result, copy, darkMode, modeLabel, onBack, onEdit, onToggleBreak, onResetBreaks, overrideCount,
+  onEditCopy, onDiscardCopy, onKeepCopy,
 }) {
   const [editBreaks, setEditBreaks] = useState(false);
+  const [editingCopy, setEditingCopy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const copyAreaRef = useRef(null);
+  const view = copy ?? { text: result.text, edited: false, stale: false };
+
+  useEffect(() => {
+    if (editingCopy) copyAreaRef.current?.focus();
+  }, [editingCopy]);
 
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const chipClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-300' : 'bg-white hover:bg-slate-100 border border-slate-200 text-slate-700';
 
-  const copy = async () => {
+  const copyText = async () => {
     try {
-      await navigator.clipboard.writeText(result.text);
+      await navigator.clipboard.writeText(view.text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -142,26 +157,47 @@ export function ReadingPreview({
       <div className={`mb-3 flex items-center justify-between gap-2 flex-wrap text-xs ${mutedClass}`}>
         <span dir="ltr">
           <strong className={textClass}>{modeLabel}</strong> preview · the OCR text, its boxes and the PDF text layer are unchanged.
-          {!result.changed && ' Nothing to change on this page.'}
+          {!result.changed && !view.edited && ' Nothing to change on this page.'}
         </span>
         <span className="flex items-center gap-2 flex-wrap">
+          {onEditCopy && (
+            <button
+              type="button"
+              onClick={() => setEditingCopy(!editingCopy)}
+              aria-pressed={editingCopy}
+              data-testid="edit-reading-copy"
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-500 text-white' : chipClass}`}
+              title="Edit this reading copy directly. Your edits stay in the reading copy; the OCR text and the PDF are not changed."
+            >
+              {editingCopy ? <Eye className="w-3.5 h-3.5" /> : <PencilLine className="w-3.5 h-3.5" />}
+              {editingCopy ? 'Done editing' : (
+                <>
+                  Edit reading copy
+                  <span className="uyghur-text text-[11px] opacity-75" lang="ug" dir="rtl">{READING_LABELS_UG.editCopy}</span>
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setEditBreaks(!editBreaks)}
-            aria-pressed={editBreaks}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${editBreaks ? 'bg-indigo-500 text-white' : chipClass}`}
-            title="Show a control at every original line end, to join it or keep the break"
+            aria-pressed={editBreaks && !view.edited}
+            disabled={view.edited || editingCopy}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 disabled:opacity-40 ${editBreaks && !view.edited ? 'bg-indigo-500 text-white' : chipClass}`}
+            title={view.edited
+              ? 'Line-break controls work on the generated copy. Discard your edits to the reading copy to use them.'
+              : 'Show a control at every original line end, to join it or keep the break'}
           >
             <SeparatorHorizontal className="w-3.5 h-3.5" /> Join or keep breaks
           </button>
-          {overrideCount > 0 && (
+          {overrideCount > 0 && !view.edited && (
             <button type="button" onClick={onResetBreaks} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
               Reset {overrideCount} change{overrideCount === 1 ? '' : 's'}
             </button>
           )}
           <button
             type="button"
-            onClick={copy}
+            onClick={copyText}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${copied ? 'bg-green-500/20 text-green-400' : chipClass}`}
           >
             {copied ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -172,9 +208,9 @@ export function ReadingPreview({
               type="button"
               onClick={onEdit}
               className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
-              title="This preview is read-only. Edit the OCR text; the preview follows your edits."
+              title="Edit the OCR text itself (used by the PDF and every export); the preview follows it."
             >
-              <PencilLine className="w-3.5 h-3.5" /> Edit text
+              <PencilLine className="w-3.5 h-3.5" /> Edit OCR text
             </button>
           )}
           <button
@@ -187,7 +223,51 @@ export function ReadingPreview({
         </span>
       </div>
 
-      {notes.length > 0 && (
+      {view.edited && (
+        <div
+          className={`mb-3 rounded-lg px-3 py-2 text-xs flex items-center justify-between gap-2 flex-wrap ${
+            view.stale
+              ? darkMode ? 'bg-amber-500/10 border border-amber-500/30 text-amber-300' : 'bg-amber-50 border border-amber-200 text-amber-800'
+              : darkMode ? 'bg-indigo-500/10 text-indigo-200' : 'bg-indigo-50 text-indigo-800'
+          }`}
+          data-testid="reading-copy-status"
+        >
+          <span dir="ltr" className="flex items-center gap-2">
+            {view.stale && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+            <span>
+              <span className="uyghur-text" lang="ug" dir="rtl">{READING_LABELS_UG.editedCopy}</span>
+              {' · '}
+              {view.stale
+                ? 'The OCR text or the format settings changed after you edited this reading copy. Your edits are kept as they were.'
+                : 'You edited this reading copy. Copy and the formatted .txt use your version; the OCR text is unchanged.'}
+            </span>
+          </span>
+          <span className="flex items-center gap-2">
+            {view.stale && (
+              <button type="button" onClick={onKeepCopy} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
+                Keep my edits
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(view.stale
+                  ? 'Rebuild the reading copy from the current OCR text? Your edits to the reading copy will be lost.'
+                  : 'Discard your edits to the reading copy?')) {
+                  onDiscardCopy();
+                  setEditingCopy(false);
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {view.stale ? 'Rebuild from OCR text' : 'Discard my edits'}
+            </button>
+          </span>
+        </div>
+      )}
+
+      {notes.length > 0 && !view.edited && (
         <div className={`mb-3 rounded-lg text-xs ${darkMode ? 'bg-white/5' : 'bg-white border border-slate-200'}`}>
           <button
             type="button"
@@ -223,9 +303,38 @@ export function ReadingPreview({
           from its first strong letter, so an English or Latin-script line
           on a Uyghur page reads left to right while the rest reads right to
           left. The strings themselves are never reordered. */}
+      {editingCopy && (
+        <div className={`rounded-xl p-4 border focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
+          darkMode ? 'bg-black/40 border-white/15' : 'bg-white border-slate-300'
+        }`}>
+          <textarea
+            ref={copyAreaRef}
+            value={view.text}
+            onChange={(e) => onEditCopy(e.target.value)}
+            dir="auto"
+            lang="ug"
+            spellCheck={false}
+            aria-label={`Edit the ${modeLabel} reading copy`}
+            data-testid="reading-copy-editor"
+            className={`w-full h-80 min-h-40 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none [unicode-bidi:plaintext] ${textClass}`}
+          />
+        </div>
+      )}
       <div
+        hidden={editingCopy}
         className={`rounded-xl p-4 min-h-56 max-h-[32rem] overflow-y-auto ${darkMode ? 'bg-black/40' : 'bg-slate-50 border border-slate-200'}`}
       >
+        {view.edited ? (
+          <div
+            dir="auto"
+            lang="ug"
+            className={`uyghur-text leading-relaxed text-lg whitespace-pre-wrap [unicode-bidi:plaintext] ${textClass}`}
+            data-testid="reading-text"
+            aria-label={`${modeLabel} reading copy, edited`}
+          >
+            {view.text}
+          </div>
+        ) : (
         <div
           dir="auto"
           lang="ug"
@@ -272,6 +381,7 @@ export function ReadingPreview({
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

@@ -23,6 +23,7 @@ Free, open-source OCR for printed Uyghur in Arabic script. It turns photos, scan
 - **Format for reading.** A separate reading copy of the page: *Auto*, *Article / Story* or *Poem*.
   - It joins wrapped lines into paragraphs, using the line boxes (gaps, indents, short lines, columns). It keeps headings, lists, dialogue turns, verse lines and stanzas.
   - It rejoins a word split at a line end only when the word list knows the joined word. Uncertain splits and stray marks are listed for review, and any line break can be joined or kept by hand.
+  - The reading copy can also be edited by hand. Those edits stay in the reading copy, and a later change to the OCR text is flagged rather than merged in silently.
   - It runs in the browser only. The OCR text, the boxes and the searchable PDF stay as recognised, and *Copy formatted text* and *Formatted text (.txt)* are labelled separately.
 - **Three Uyghur scripts.** Convert the result between Arabic (UEY), Latin (ULY) and Cyrillic (USY) script.
 - **Export** as plain text, Markdown, Word (.docx) or searchable PDF.
