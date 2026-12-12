@@ -13,6 +13,7 @@
 
 import { createWorker, PSM } from 'tesseract.js';
 import { recoverMissedLines } from './recovery';
+import { loadGray } from './pixels';
 import { assetPaths } from './assets';
 import { analyzeLayout, directionFor } from './layout';
 
@@ -141,10 +142,13 @@ export async function recognize(image, {
   // The searchable PDF Tesseract rendered above does not include recovered
   // lines, so recovery is skipped when the caller asked for it.
   if (recover && !pdf && RECOVERY_MODES.has(segmentation.id)) {
-    data = await recoverMissedLines(worker, image, data, { restorePsm: segmentation.psm });
+    data = await recoverMissedLines(worker, image, data, {
+      restorePsm: segmentation.psm,
+      pixels: await loadGray(image),
+    });
   }
 
-  const normalized = applyReadingOrder(normalize(data), {
+  const normalized = applyReadingOrder(fixUyghurComma(normalize(data), language), {
     mode: segmentation.id,
     direction: directionFor(language),
   });
@@ -233,6 +237,30 @@ export function applyReadingOrder(result, { mode, direction }) {
   if (layout.columns < 2) return { ...result, columns: 1 };
 
   return { ...result, text: layout.text, lines: layout.lines, columns: layout.columns };
+}
+
+/**
+ * Tesseract's Uyghur model reads the Arabic comma ، as › (U+203A), which
+ * Uyghur text never uses. Mapping it back is lossless, and it matters beyond
+ * looks: the searchable PDF and every export carry the recognised characters.
+ *
+ * @template {{text: string, lines: Array<{text: string, words: Array<{text: string}>}>}} T
+ * @param {T} result
+ * @param {string} language
+ * @returns {T}
+ */
+export function fixUyghurComma(result, language) {
+  if (!String(language ?? '').split('+').includes('uig')) return result;
+  const fix = (text) => (typeof text === 'string' ? text.replaceAll('›', '،') : text);
+  return {
+    ...result,
+    text: fix(result.text),
+    lines: result.lines.map((line) => ({
+      ...line,
+      text: fix(line.text),
+      words: line.words.map((word) => ({ ...word, text: fix(word.text) })),
+    })),
+  };
 }
 
 function toBox(bbox) {

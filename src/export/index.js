@@ -7,7 +7,7 @@
  * their inputs.
  */
 
-import { alignText, fromResult, allWords, toText } from '../ocr/document';
+import { alignText, fromResult, toText } from '../ocr/document';
 import { hasGeometry } from '../ocr/geometry';
 import { buildSearchablePdf } from './pdf';
 import { buildGroundTruthZip, planGroundTruth } from './groundTruth';
@@ -57,6 +57,33 @@ export function layoutPlainText(text, { width, height }) {
   });
 }
 
+/** A hyphen attached to the end of a word: the word continues on the next line. */
+const TRAILING_HYPHEN = /(\p{L})[-\u2010\u2011]$/u;
+
+/**
+ * The page's words for the PDF text layer, with words a line break split
+ * ("ۋاپا-" / "دارلىق") put back together, so a search for the whole word
+ * finds it. The joined word sits on the first half's box; the second half
+ * keeps its box with no text, so it is not found or copied twice.
+ *
+ * Only a hyphen attached to the word counts. A spaced dash at the end of a
+ * line ("تەلىم -" / "تەربىيە") joins two words and stays as it is.
+ *
+ * @param {import('../ocr/document').OcrDocument} doc
+ * @returns {Array<{text: string, bbox: object}>}
+ */
+export function joinLineBreakHyphens(doc) {
+  const lines = (doc?.lines ?? []).map((line) => line.words.map((w) => ({ ...w })));
+  for (let i = 0; i < lines.length - 1; i++) {
+    const last = lines[i][lines[i].length - 1];
+    const next = lines[i + 1][0];
+    if (!last || !next || !TRAILING_HYPHEN.test(last.text.trim()) || !/^\p{L}/u.test(next.text.trim())) continue;
+    last.text = last.text.trim().slice(0, -1) + next.text.trim();
+    next.text = '';
+  }
+  return lines.flat();
+}
+
 /**
  * Build and download a searchable PDF of every page.
  *
@@ -76,7 +103,7 @@ export async function exportSearchablePdf(pages, { filename = 'ocr.pdf', title =
     const sy = jpeg.height / (source.height || jpeg.height);
 
     const words = doc
-      ? allWords(doc).filter((w) => hasGeometry(w.bbox)).map((w) => ({
+      ? joinLineBreakHyphens(doc).filter((w) => hasGeometry(w.bbox)).map((w) => ({
         text: w.text,
         bbox: { x0: w.bbox.x0 * sx, y0: w.bbox.y0 * sy, x1: w.bbox.x1 * sx, y1: w.bbox.y1 * sy },
       }))

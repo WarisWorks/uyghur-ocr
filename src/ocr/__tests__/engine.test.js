@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalize, SEGMENTATION_MODES } from '../engine';
+import { fixUyghurComma, normalize, SEGMENTATION_MODES } from '../engine';
 
 /** A Tesseract 5 style page, trimmed to the fields `normalize` reads. */
 function page({ text, confidence, blocks }) {
@@ -151,5 +151,24 @@ describe('normalize', () => {
     const result = normalize(data);
     expect(result.lines[0].bbox).toEqual({ x0: 0, y0: 0, x1: 0, y1: 0 });
     expect(result.lines[0].words[0].bbox).toEqual({ x0: 0, y0: 0, x1: 0, y1: 0 });
+  });
+});
+
+describe('fixUyghurComma', () => {
+  const result = {
+    text: 'بىراق › بىز',
+    lines: [{ text: 'بىراق › بىز', words: [{ text: 'بىراق' }, { text: '›' }, { text: 'بىز' }] }],
+  };
+
+  it('puts the Arabic comma back for Uyghur', () => {
+    const fixed = fixUyghurComma(result, 'uig');
+    expect(fixed.text).toBe('بىراق ، بىز');
+    expect(fixed.lines[0].text).toBe('بىراق ، بىز');
+    expect(fixed.lines[0].words[1].text).toBe('،');
+    expect(fixUyghurComma(result, 'uig+eng').text).toBe('بىراق ، بىز');
+  });
+
+  it('leaves other languages alone', () => {
+    expect(fixUyghurComma(result, 'eng')).toBe(result);
   });
 });
