@@ -8,6 +8,7 @@
  */
 
 import { analyze } from './analyze';
+import { removeDotLeaders } from './leaders';
 import { deskew as deskewImage } from './deskew';
 import {
   binarizeGlobal,
@@ -273,6 +274,16 @@ export function runPipeline(input, options = {}) {
   if (plan.denoise) {
     img = medianFilter(img, 1);
     steps.push(`despeckle 3x3 (noise ${stats.noise.toFixed(3)})`);
+  }
+
+  // 8b. Dot leaders (tables of contents), which Tesseract reads as symbols
+  //     that spill into the words beside them.
+  if (preset !== 'none') {
+    const cleaned = removeDotLeaders(img);
+    if (cleaned.leaders) {
+      img = cleaned.image;
+      steps.push(`remove ${cleaned.leaders} dot leader${cleaned.leaders === 1 ? '' : 's'}`);
+    }
   }
 
   // 9. Quiet border for layout analysis.

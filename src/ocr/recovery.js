@@ -167,7 +167,7 @@ export function mergeRecovered(data, recovered) {
   const text = pageText(blocks);
 
   const recoveredLines = [...additions.values()].reduce((n, l) => n + l.length, 0);
-  return { ...data, blocks, text, recoveredLines };
+  return { ...data, blocks, text, recoveredLines: (data.recoveredLines ?? 0) + recoveredLines };
 }
 
 /**
@@ -209,20 +209,27 @@ export function otsuThreshold(data) {
  * so the faint strokes and specks between lines do not join neighbouring lines
  * into one band.
  *
- * @param {{data: Uint8Array|Uint8ClampedArray, width: number, height: number}} gray
+ * @param {{data: Uint8Array|Uint8ClampedArray, width: number, height: number, threshold?: number}} gray
+ * @param {{x0: number, y0: number, x1: number, y1: number}} [region]  only this part of the page
  * @returns {Array<{top: number, bottom: number, left: number, right: number}>}
  */
-export function inkBands(gray) {
+export function inkBands(gray, region) {
   const { data, width, height } = gray ?? {};
   if (!data || !width || !height) return [];
 
-  const threshold = otsuThreshold(data);
-  const rows = new Float32Array(height);
-  for (let y = 0; y < height; y++) {
+  const threshold = gray.threshold ?? otsuThreshold(data);
+  const x0 = Math.max(0, Math.floor(region?.x0 ?? 0));
+  const x1 = Math.min(width, Math.ceil(region?.x1 ?? width));
+  const y0 = Math.max(0, Math.floor(region?.y0 ?? 0));
+  const y1 = Math.min(height, Math.ceil(region?.y1 ?? height));
+  if (x1 <= x0 || y1 <= y0) return [];
+
+  const rows = new Float32Array(y1 - y0);
+  for (let y = y0; y < y1; y++) {
     let dark = 0;
     const offset = y * width;
-    for (let x = 0; x < width; x++) if (data[offset + x] <= threshold) dark++;
-    rows[y] = dark / width;
+    for (let x = x0; x < x1; x++) if (data[offset + x] <= threshold) dark++;
+    rows[y - y0] = dark / (x1 - x0);
   }
 
   const inked = [...rows].filter((r) => r > 0.002).sort((a, b) => a - b);
@@ -231,11 +238,11 @@ export function inkBands(gray) {
 
   const bands = [];
   let start = -1;
-  for (let y = 0; y <= height; y++) {
-    const on = y < height && rows[y] > level;
+  for (let y = 0; y <= rows.length; y++) {
+    const on = y < rows.length && rows[y] > level;
     if (on && start < 0) start = y;
     if (!on && start >= 0) {
-      bands.push({ top: start, bottom: y, ...inkColumns(data, width, threshold, start, y) });
+      bands.push({ top: y0 + start, bottom: y0 + y, ...inkColumns(data, width, threshold, y0 + start, y0 + y) });
       start = -1;
     }
   }
@@ -311,7 +318,11 @@ export function findSkippedLines(bands, lines, { width, height }) {
 }
 
 /** Specks read as text at the ends of a line: bars, ticks, underscores. */
-const EDGE_JUNK = /^[^\p{L}\p{N}]*[|_`~^¬¥©®°‰\\][^\p{L}\p{N}]*$|^[^\p{L}\p{N}]{4,}$/u;
+const EDGE_JUNK = /^[^\p{L}\p{N}]*[|_`~^ˆ¬¥©®°‰\\][^\p{L}\p{N}]*$|^[^\p{L}\p{N}]{4,}$/u;
+
+/** The same marks stuck to the outer end of the first or last word. */
+const STUCK_START = /^[|_`~^ˆ¬]+(?=[\p{L}\p{N}])/u;
+const STUCK_END = /(?<=[\p{L}\p{N}.،:؟!»)])[|_`~^ˆ¬]+$/u;
 
 /**
  * Drop the junk a raw line read picks up at either end (the page edge, a
@@ -326,7 +337,11 @@ export function trimLineEdges(line) {
   while (words.length && EDGE_JUNK.test(words[0].text.trim())) words.shift();
   while (words.length && EDGE_JUNK.test(words[words.length - 1].text.trim())) words.pop();
   if (!words.length) return null;
-  if (words.length === line.words.length) return line;
+  const first = words[0].text.replace(STUCK_START, '');
+  const last = words[words.length - 1].text.replace(STUCK_END, '');
+  if (first !== words[0].text) words[0] = { ...words[0], text: first };
+  if (last !== words[words.length - 1].text) words[words.length - 1] = { ...words[words.length - 1], text: last };
+  if (words.length === line.words.length && words.every((w, i) => w === line.words[i])) return line;
   return {
     ...line,
     words,
@@ -339,6 +354,99 @@ export function trimLineEdges(line) {
     },
     confidence: words.reduce((n, w) => n + (w.confidence ?? 0), 0) / words.length,
   };
+}
+
+/** A line this many times the median height probably holds two lines of type. */
+const MERGED_LINE_HEIGHT = 1.6;
+
+/**
+ * Lines Tesseract merged: one box over two printed lines, whose text keeps
+ * one of them (often garbled) and loses the other. Returned with the rows of
+ * ink inside the box that no other line accounts for, when there are at
+ * least two; one row means the box is only tall (a mark above the line), not
+ * merged.
+ *
+ * @param {Array<object>} lines  every recognised line
+ * @param {object} pixels  grey page, as for `inkBands`
+ * @returns {Array<{line: object, rows: Array<{left: number, top: number, width: number, height: number}>}>}
+ */
+export function findMergedLines(lines, pixels) {
+  const boxes = (lines ?? []).filter((l) => l.bbox && l.bbox.y1 > l.bbox.y0);
+  if (boxes.length < 3 || !pixels?.data) return [];
+  const lineHeight = median(boxes.map((l) => l.bbox.y1 - l.bbox.y0));
+  const pad = Math.round(lineHeight * 0.2);
+  const side = Math.round(lineHeight);
+
+  return boxes
+    .filter((l) => l.bbox.y1 - l.bbox.y0 > lineHeight * MERGED_LINE_HEIGHT)
+    .slice(0, MAX_REGIONS)
+    .map((line) => {
+      const others = boxes.filter((l) => l !== line).map((l) => l.bbox);
+      const rows = inkBands(pixels, line.bbox)
+        .filter((b) => b.bottom - b.top > lineHeight * 0.35 && b.bottom - b.top < lineHeight * 1.8)
+        .filter((b) => !others.some((o) => Math.min(b.bottom, o.y1) - Math.max(b.top, o.y0) > (b.bottom - b.top) * 0.5))
+        .map((b) => {
+          const left = Math.max(1, line.bbox.x0 - side);
+          const right = Math.min(pixels.width - 1, line.bbox.x1 + side);
+          const top = Math.max(0, b.top - pad);
+          const bottom = Math.min(pixels.height, b.bottom + pad);
+          return { left, top, width: right - left, height: bottom - top };
+        });
+      return { line, rows };
+    })
+    .filter(({ rows }) => rows.length >= 2);
+}
+
+/** Lines below this confidence are read again on their own. */
+export const WEAK_LINE_CONFIDENCE = 60;
+
+/** A re-read must beat the first read by this much to replace it. */
+const REREAD_MARGIN = 10;
+
+/** Upper bound on weak lines re-read per page. */
+const MAX_WEAK_LINES = 24;
+
+/** Letters and digits in a string. */
+const letterCount = (text) => (String(text ?? '').match(/[\p{L}\p{N}]/gu) ?? []).length;
+
+/**
+ * Whether a line read on its own should replace the page read of it: clearly
+ * more confident, and not shorter. A faint or blurred line confuses the
+ * page-level layout analysis far more than a read of that line alone.
+ */
+export function isBetterReread(original, reread) {
+  if (!reread) return false;
+  return (reread.confidence ?? 0) >= (original.confidence ?? 0) + REREAD_MARGIN
+    && letterCount(reread.text) >= letterCount(original.text) * 0.7;
+}
+
+/** The rectangle to re-read one recognised line through, with white space round it. */
+function lineRectangle(bbox, pixels) {
+  const { x0, y0, x1, y1 } = bbox;
+  const height = y1 - y0;
+  const pad = Math.round(height * 0.2);
+  const left = Math.max(1, x0 - height);
+  const top = Math.max(0, y0 - pad);
+  const right = pixels?.width ? Math.min(pixels.width - 1, x1 + height) : x1 + height;
+  const bottom = pixels?.height ? Math.min(pixels.height, y1 + pad) : y1 + pad;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/** The most confident of a single-line and a raw-line read of one strip. */
+async function readLineBoth(worker, image, rectangle) {
+  let best = null;
+  for (const psm of [PSM_SINGLE_LINE, PSM_RAW_LINE]) {
+    await worker.setParameters({ tessedit_pageseg_mode: psm });
+    const { data: part } = await worker.recognize(
+      image,
+      { rectangle },
+      { text: false, blocks: true, hocr: false, tsv: false },
+    );
+    const line = trimLineEdges((part.blocks ?? []).flatMap(blockLines)
+      .sort((a, b) => (b.text ?? '').length - (a.text ?? '').length)[0]);
+    if (line && (!best || (line.confidence ?? 0) > (best.confidence ?? 0))) best = line;
+  }
+  return best;
 }
 
 /** Upper bound on number-led lines re-read per page. */
@@ -393,7 +501,7 @@ function replaceLines(blocks, replacements) {
     ...block,
     paragraphs: (block.paragraphs ?? []).map((p) => ({
       ...p,
-      lines: (p.lines ?? []).map((l) => replacements.get(l) ?? l),
+      lines: (p.lines ?? []).flatMap((l) => replacements.get(l) ?? [l]),
     })),
   }));
 }
@@ -438,6 +546,7 @@ export async function recoverMissedLines(worker, image, data, { restorePsm, pixe
   const regions = findMissedRegions(data.blocks);
   const numbered = numberedLines(data.blocks);
   const replacements = new Map();
+  let touched = false;
 
   const recovered = [];
   try {
@@ -454,11 +563,24 @@ export async function recoverMissedLines(worker, image, data, { restorePsm, pixe
       }
     }
 
-    // Second pass, from the pixels: rows of ink that no line covers, even
-    // after the gap re-reads above.
+    // From the pixels: first split lines Tesseract merged, one read per
+    // printed line, all or nothing.
+    if (pixels?.data) {
+      for (const { line, rows } of findMergedLines((data.blocks ?? []).flatMap(blockLines), pixels)) {
+        const parts = [];
+        for (const rectangle of rows) {
+          const part = await readSkippedLine(worker, image, rectangle);
+          if (!part) break;
+          parts.push(part);
+        }
+        if (parts.length === rows.length) replacements.set(line, parts);
+      }
+    }
+
+    // Then rows of ink that no line covers, even after the re-reads above.
     if (pixels?.data) {
       const found = [
-        ...(data.blocks ?? []).flatMap(blockLines),
+        ...(data.blocks ?? []).flatMap(blockLines).flatMap((l) => replacements.get(l) ?? [l]),
         ...recovered.flatMap((r) => r.lines ?? []).filter((l) => (l.confidence ?? 0) >= MIN_RECOVERED_CONFIDENCE),
       ];
       for (const rectangle of findSkippedLines(inkBands(pixels), found, pixels)) {
@@ -467,30 +589,34 @@ export async function recoverMissedLines(worker, image, data, { restorePsm, pixe
       }
     }
 
+    // Weak lines, read again on their own.
+    const weak = (data.blocks ?? []).flatMap(blockLines)
+      .filter((l) => !replacements.has(l) && (l.confidence ?? 0) < WEAK_LINE_CONFIDENCE)
+      .slice(0, MAX_WEAK_LINES);
+    if (weak.length) touched = true;
+    for (const line of weak) {
+      const reread = await readLineBoth(worker, image, lineRectangle(line.bbox, pixels));
+      if (isBetterReread(line, reread)) replacements.set(line, [reread]);
+    }
+
     // Third pass: lines led by a number, re-read whole so the number is too.
     if (numbered.length) {
       await worker.setParameters({ tessedit_pageseg_mode: PSM_RAW_LINE });
       for (const line of numbered) {
-        const { x0, y0, x1, y1 } = line.bbox;
-        const height = y1 - y0;
-        const pad = Math.round(height * 0.2);
-        const left = Math.max(1, x0 - height);
-        const top = Math.max(0, y0 - pad);
-        const right = pixels?.width ? Math.min(pixels.width - 1, x1 + height) : x1 + height;
-        const bottom = pixels?.height ? Math.min(pixels.height, y1 + pad) : y1 + pad;
+        if (replacements.has(line)) continue;
         const { data: part } = await worker.recognize(
           image,
-          { rectangle: { left, top, width: right - left, height: bottom - top } },
+          { rectangle: lineRectangle(line.bbox, pixels) },
           { text: false, blocks: true, hocr: false, tsv: false },
         );
         const reread = (part.blocks ?? []).flatMap(blockLines)
           .sort((a, b) => (b.text ?? '').length - (a.text ?? '').length)[0];
         const completed = completeLeadingNumber(line, reread);
-        if (completed) replacements.set(line, completed);
+        if (completed) replacements.set(line, [completed]);
       }
     }
   } finally {
-    if (regions.length || pixels?.data || numbered.length) {
+    if (regions.length || pixels?.data || numbered.length || touched) {
       await worker.setParameters({ tessedit_pageseg_mode: String(restorePsm) });
     }
   }
@@ -498,6 +624,9 @@ export async function recoverMissedLines(worker, image, data, { restorePsm, pixe
   if (replacements.size) {
     const blocks = replaceLines(data.blocks, replacements);
     result = { ...data, blocks, text: pageText(blocks), rereadLines: replacements.size };
+    // Lines a split added count as recovered, like any other line won back.
+    const added = [...replacements.values()].reduce((n, parts) => n + parts.length - 1, 0);
+    if (added) result.recoveredLines = added;
   }
   return recovered.length ? mergeRecovered(result, recovered) : result;
 }
