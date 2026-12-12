@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   completeLeadingNumber, findMissedRegions, findSkippedLines, inkBands, mergeRecovered, numberedLines,
-  otsuThreshold, recoverMissedLines, trimLineEdges,
+  otsuThreshold, recoverMissedLines, trimLineEdges, isBetterReread, findMergedLines,
 } from '../recovery';
 
 const line = (y0, text = 'سۆز', { x0 = 100, x1 = 1200, h = 30, confidence = 90 } = {}) => ({
@@ -272,5 +272,64 @@ describe('recoverMissedLines with pixels', () => {
     };
     const result = await recoverMissedLines(worker, 'img', data, { restorePsm: 3 });
     expect(result.text).toBe('4152 سۆز\n');
+  });
+});
+
+describe('trimLineEdges, stuck marks', () => {
+  it('removes a mark stuck to the outer end of the first or last word', () => {
+    const line = { text: '_شىگە بارا`', confidence: 70, words: [word('_شىگە', 100), word('بارا`', 0)] };
+    expect(trimLineEdges(line).text).toBe('شىگە بارا');
+  });
+});
+
+describe('isBetterReread', () => {
+  const original = { text: 'شعكه قاراپ تاڭدىق', confidence: 20 };
+  it('takes a clearly more confident read that kept the text', () => {
+    expect(isBetterReread(original, { text: 'شىگە قاراپ ماڭدى', confidence: 79 })).toBe(true);
+  });
+  it('refuses a read that is barely better or lost text', () => {
+    expect(isBetterReread(original, { text: 'شىگە قاراپ ماڭدى', confidence: 25 })).toBe(false);
+    expect(isBetterReread(original, { text: 'قاراپ', confidence: 90 })).toBe(false);
+    expect(isBetterReread(original, null)).toBe(false);
+  });
+});
+
+describe('findMergedLines', () => {
+  it('splits a box over two printed lines that no other line accounts for', () => {
+    const pixels = page([ROW_A, ROW_B, ROW_C, { top: 140, bottom: 160 }, { top: 180, bottom: 200 }]);
+    const lines = [
+      { bbox: { x0: 50, y0: 20, x1: 350, y1: 40 } },
+      { bbox: { x0: 50, y0: 60, x1: 350, y1: 80 } },
+      { bbox: { x0: 50, y0: 100, x1: 350, y1: 120 } },
+      { bbox: { x0: 50, y0: 140, x1: 350, y1: 200 } }, // merged
+    ];
+    const merged = findMergedLines(lines, pixels);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].line).toBe(lines[3]);
+    expect(merged[0].rows).toHaveLength(2);
+  });
+
+  it('leaves a tall box whose other row is a neighbouring line already read', () => {
+    const pixels = page([ROW_A, ROW_B, ROW_C, { top: 140, bottom: 160 }]);
+    const lines = [
+      { bbox: { x0: 50, y0: 20, x1: 350, y1: 40 } },
+      { bbox: { x0: 50, y0: 60, x1: 350, y1: 80 } },
+      { bbox: { x0: 50, y0: 100, x1: 350, y1: 160 } }, // tall, but row 100-120 is its own
+      { bbox: { x0: 50, y0: 140, x1: 350, y1: 160 } },
+    ];
+    expect(findMergedLines(lines, pixels)).toEqual([]);
+  });
+});
+
+describe('recoverMissedLines, weak lines', () => {
+  it('replaces a weak line with a clearly better read of it alone', async () => {
+    const weak = { ...line(100, 'شعكه بارلا'), confidence: 10, words: [word('شعكه', 100, 10), word('بارلا', 0, 10)] };
+    const data = { text: 'شعكه بارلا\n', blocks: [block([weak])] };
+    const worker = {
+      setParameters: vi.fn(),
+      recognize: vi.fn(async () => ({ data: { blocks: [block([{ ...line(100, 'شىگە بارا'), confidence: 80, words: [word('شىگە', 100, 80), word('بارا', 0, 80)] }])] } })),
+    };
+    const result = await recoverMissedLines(worker, 'img', data, { restorePsm: 3 });
+    expect(result.text).toBe('شىگە بارا\n');
   });
 });
