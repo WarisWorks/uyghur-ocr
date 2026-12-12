@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BookOpenText, Undo2, PencilLine, Eye, RotateCcw, Copy, CheckCircle, AlertTriangle, SeparatorHorizontal, ChevronDown, ChevronUp,
+  ScanLine, Wand2, Newspaper, Feather, CircleHelp,
 } from 'lucide-react';
 import { nextOverride } from '../reading/format';
 
@@ -19,11 +20,19 @@ export const READING_LABELS_UG = {
   editedCopy: 'تەھرىرلەنگەن نۇسخا',
 };
 
+/** Short Uyghur descriptions shown on each mode button. DRAFT, as above. */
+const MODE_HINTS_UG = {
+  original: 'قۇرلار رەسىمدىكىدەك',
+  auto: 'ئۆزى تاللايدۇ',
+  prose: 'قۇرلار ئابزاسقا قوشۇلىدۇ',
+  poem: 'مىسرالار ساقلىنىدۇ',
+};
+
 const MODES = [
-  { id: 'original', label: 'Original', hint: 'The OCR text, line for line, exactly as recognised' },
-  { id: 'auto', label: 'Auto', hint: 'Uses the line boxes: joins clear prose, keeps verse and anything unclear' },
-  { id: 'prose', label: 'Article / Story', hint: 'Joins wrapped lines into paragraphs; keeps headings, lists and dialogue turns' },
-  { id: 'poem', label: 'Poem', hint: 'Keeps every verse line and the breaks between stanzas' },
+  { id: 'original', icon: ScanLine, label: 'Original', hint: 'The OCR text, line for line, exactly as recognised' },
+  { id: 'auto', icon: Wand2, label: 'Auto', hint: 'Uses the line boxes: joins clear prose, keeps verse and anything unclear' },
+  { id: 'prose', icon: Newspaper, label: 'Article / Story', hint: 'Joins wrapped lines into paragraphs; keeps headings, lists and dialogue turns' },
+  { id: 'poem', icon: Feather, label: 'Poem', hint: 'Keeps every verse line and the breaks between stanzas' },
 ];
 
 /**
@@ -31,7 +40,7 @@ const MODES = [
  * between modes, as with any radio group, and the active one is the single
  * tab stop.
  */
-export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel }) {
+export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHelp }) {
   const refs = useRef([]);
   const index = Math.max(0, MODES.findIndex((m) => m.id === mode));
 
@@ -56,23 +65,44 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel }) {
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
 
   return (
-    <div className={`mb-4 rounded-xl border px-4 py-3 flex items-center justify-between gap-3 flex-wrap ${
+    <section className={`mb-4 rounded-2xl border p-4 ${
       darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
     }`}>
-      <span className={`text-sm flex items-center gap-2 ${textClass}`} id="reading-format-label">
-        <BookOpenText className="w-4 h-4 text-indigo-400" />
-        <span className="font-medium">Format for reading</span>
-        <span className="uyghur-text text-xs opacity-70" lang="ug" dir="rtl">{READING_LABELS_UG.title}</span>
-        {pageLabel && <span className={`text-xs ${mutedClass}`}>· {pageLabel}</span>}
-      </span>
+      <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
+        <h3 className={`flex items-center gap-2.5 ${textClass}`} id="reading-format-label">
+          <span className="w-9 h-9 rounded-xl bg-indigo-500/15 flex items-center justify-center shrink-0">
+            <BookOpenText className="w-5 h-5 text-indigo-400" />
+          </span>
+          <span className="flex flex-col leading-tight">
+            <span className="uyghur-text text-base font-semibold" lang="ug" dir="rtl">{READING_LABELS_UG.title}</span>
+            <span className={`text-xs ${mutedClass}`}>
+              Format for reading{pageLabel ? ` · ${pageLabel}` : ''}
+            </span>
+          </span>
+        </h3>
+        {onHelp && (
+          <button
+            type="button"
+            onClick={onHelp}
+            className={`px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 transition-all ${
+              darkMode ? 'text-indigo-300 hover:bg-white/10' : 'text-indigo-600 hover:bg-indigo-50'
+            }`}
+          >
+            <CircleHelp className="w-4 h-4" />
+            <span className="uyghur-text">بۇ نېمە؟</span>
+            <span className="text-xs opacity-75" dir="ltr">What is this?</span>
+          </button>
+        )}
+      </div>
       <div
         role="radiogroup"
         aria-labelledby="reading-format-label"
-        className={`inline-flex flex-wrap items-center rounded-xl p-0.5 ${darkMode ? 'bg-white/5' : 'bg-slate-100'}`}
+        className="grid grid-cols-2 md:grid-cols-4 gap-2.5"
         onKeyDown={onKeyDown}
       >
         {MODES.map((m, i) => {
           const active = m.id === mode;
+          const Icon = m.icon;
           return (
             <button
               key={m.id}
@@ -84,19 +114,26 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel }) {
               onClick={() => onChange(m.id)}
               title={m.hint}
               data-reading-mode={m.id}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+              className={`relative min-h-[5.5rem] rounded-xl border-2 px-3 py-3 flex flex-col items-center justify-center gap-1 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 active:scale-[0.98] ${
                 active
-                  ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
-                  : darkMode ? 'text-gray-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                  ? 'border-indigo-500 bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25'
+                  : darkMode
+                    ? 'border-white/10 bg-white/5 text-gray-200 hover:border-indigo-400/60 hover:bg-white/10'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400 hover:bg-indigo-50'
               }`}
             >
-              <span dir="ltr">{m.label}</span>
-              <span className="uyghur-text text-[11px] opacity-75 leading-none" lang="ug" dir="rtl">{READING_LABELS_UG[m.id]}</span>
+              {active && <CheckCircle className="absolute top-2 end-2 w-4 h-4 text-white" aria-hidden="true" />}
+              <Icon className={`w-6 h-6 ${active ? 'text-white' : 'text-indigo-400'}`} aria-hidden="true" />
+              <span className="uyghur-text text-base font-semibold leading-tight" lang="ug" dir="rtl">{READING_LABELS_UG[m.id]}</span>
+              <span className={`text-xs leading-tight ${active ? 'text-white/85' : mutedClass}`} dir="ltr">{m.label}</span>
+              <span className={`uyghur-text text-[11px] leading-tight ${active ? 'text-white/75' : mutedClass}`} lang="ug" dir="rtl">
+                {MODE_HINTS_UG[m.id]}
+              </span>
             </button>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 
