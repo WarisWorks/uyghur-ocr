@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildSearchablePdf, textLayer } from '../pdf';
 import { createZip, crc32 } from '../zip';
 import { planGroundTruth, buildGroundTruthZip } from '../groundTruth';
-import { layoutPlainText, pageDocument } from '../index';
+import { joinLineBreakHyphens, layoutPlainText, pageDocument } from '../index';
 import { dataUrlToBytes, utf8 } from '../bytes';
 import { fromResult, alignText, lineSpans, toText } from '../../ocr/document';
 
@@ -190,5 +190,26 @@ describe('page helpers', () => {
     expect(pageDocument({ image: '', text: 'x', result: { lines: [] } })).toBeNull();
     const doc = pageDocument({ image: '', text: 'ئۇيغۇر تىلى\nكىتابلار', result: ocrResult() });
     expect(doc.lines[1].words[0].text).toBe('كىتابلار');
+  });
+});
+
+describe('joinLineBreakHyphens', () => {
+  const w = (text) => ({ text, bbox: { x0: 0, y0: 0, x1: 10, y1: 10 } });
+  const doc = (...lines) => ({ lines: lines.map((words) => ({ words: words.map(w) })) });
+
+  it('joins a word a line break split, on the first half', () => {
+    const words = joinLineBreakHyphens(doc(['بەشىنچى', 'ۋاپا-'], ['دارلىق', 'ئارقىلىق']));
+    expect(words.map((x) => x.text)).toEqual(['بەشىنچى', 'ۋاپادارلىق', '', 'ئارقىلىق']);
+  });
+
+  it('keeps a spaced dash, which joins two words, and a hyphen inside a line', () => {
+    expect(joinLineBreakHyphens(doc(['تەلىم', '-'], ['تەربىيە'])).map((x) => x.text)).toEqual(['تەلىم', '-', 'تەربىيە']);
+    expect(joinLineBreakHyphens(doc(['بارا-بارا', 'سۆز'])).map((x) => x.text)).toEqual(['بارا-بارا', 'سۆز']);
+  });
+
+  it('does not join onto a number or punctuation, and leaves the document alone', () => {
+    const input = doc(['سۆز-'], ['11']);
+    expect(joinLineBreakHyphens(input).map((x) => x.text)).toEqual(['سۆز-', '11']);
+    expect(input.lines[0].words[0].text).toBe('سۆز-');
   });
 });

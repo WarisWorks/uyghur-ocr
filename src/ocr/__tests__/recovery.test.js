@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findMissedRegions, mergeRecovered, recoverMissedLines } from '../recovery';
+import {
+  completeLeadingNumber, findMissedRegions, findSkippedLines, inkBands, mergeRecovered, numberedLines,
+  otsuThreshold, recoverMissedLines, trimLineEdges,
+} from '../recovery';
 
 const line = (y0, text = 'سۆز', { x0 = 100, x1 = 1200, h = 30, confidence = 90 } = {}) => ({
   text, confidence, bbox: { x0, y0, x1, y1: y0 + h },
@@ -110,5 +113,164 @@ describe('recoverMissedLines', () => {
     const data = { text: '', blocks: [block(evenLines([100, 160, 340]))] };
     await expect(recoverMissedLines(worker, 'img', data, { restorePsm: 3 })).rejects.toThrow('boom');
     expect(calls).toEqual(['6', '3']);
+  });
+});
+
+/** A white page with dark bars where the given rows of type are. */
+function page(rows, { width = 400, height = 300 } = {}) {
+  const data = new Uint8Array(width * height).fill(250);
+  for (const { top, bottom, left = 50, right = 350 } of rows) {
+    for (let y = top; y < bottom; y++) {
+      // Type is not solid: leave every third column white.
+      for (let x = left; x < right; x++) if (x % 3) data[y * width + x] = 20;
+    }
+  }
+  return { data, width, height };
+}
+
+const ROW_A = { top: 20, bottom: 40 };
+const ROW_B = { top: 60, bottom: 80, left: 120, right: 330 };
+const ROW_C = { top: 100, bottom: 120 };
+const recognised = (top, bottom) => ({ bbox: { x0: 50, y0: top, x1: 350, y1: bottom } });
+
+describe('otsuThreshold', () => {
+  it('falls between ink and paper', () => {
+    const t = otsuThreshold(page([ROW_A]).data);
+    expect(t).toBeGreaterThanOrEqual(20);
+    expect(t).toBeLessThan(250);
+  });
+});
+
+describe('inkBands', () => {
+  it('finds each row of type with its horizontal extent', () => {
+    const bands = inkBands(page([ROW_A, ROW_B, ROW_C]));
+    expect(bands.map((b) => [b.top, b.bottom])).toEqual([[20, 40], [60, 80], [100, 120]]);
+    expect(bands[1].left).toBeGreaterThanOrEqual(120);
+    expect(bands[1].right).toBeLessThanOrEqual(330);
+  });
+
+  it('returns nothing for a blank page or missing pixels', () => {
+    expect(inkBands(page([]))).toEqual([]);
+    expect(inkBands(null)).toEqual([]);
+  });
+});
+
+describe('findSkippedLines', () => {
+  const size = { width: 400, height: 300 };
+
+  it('reports the row no recognised line covers, with room around it', () => {
+    const bands = inkBands(page([ROW_A, ROW_B, ROW_C]));
+    const regions = findSkippedLines(bands, [recognised(20, 40), recognised(100, 120)], size);
+    expect(regions).toHaveLength(1);
+    const [r] = regions;
+    expect(r.top).toBeLessThan(60);
+    expect(r.top + r.height).toBeGreaterThan(80);
+    // A line height of margin at the sides, but never column 0.
+    expect(r.left).toBe(101); // ink starts at 121: column 120 is a gap in the type
+    expect(r.left + r.width).toBe(350);
+  });
+
+  it('keeps one pixel off the left edge, which tesseract.js would ignore', () => {
+    const bands = inkBands(page([ROW_A, { top: 60, bottom: 80, left: 5, right: 200 }]));
+    const [r] = findSkippedLines(bands, [recognised(20, 40)], size);
+    expect(r.left).toBe(1);
+  });
+
+  it('finds nothing when every row is covered, or nothing was recognised', () => {
+    const bands = inkBands(page([ROW_A, ROW_C]));
+    expect(findSkippedLines(bands, [recognised(20, 40), recognised(100, 120)], size)).toEqual([]);
+    expect(findSkippedLines(bands, [], size)).toEqual([]);
+  });
+
+  it('leaves out bands too tall to be one line, such as a picture', () => {
+    const bands = inkBands(page([ROW_A, { top: 150, bottom: 260 }]));
+    expect(findSkippedLines(bands, [recognised(20, 40)], size)).toEqual([]);
+  });
+});
+
+const word = (text, x0, confidence = 90) => ({ text, confidence, bbox: { x0, y0: 0, x1: x0 + 40, y1: 30 } });
+
+describe('trimLineEdges', () => {
+  it('drops bars, ticks and underscores read at the ends of a line', () => {
+    const line = { text: '` 273 كېلۇر »| ____', confidence: 50, words: [word('`', 0, 1), word('273', 50), word('كېلۇر', 100), word('»|', 150, 10), word('____', 200, 5)] };
+    const trimmed = trimLineEdges(line);
+    expect(trimmed.text).toBe('273 كېلۇر');
+    expect(trimmed.confidence).toBe(90);
+    expect(trimmed.bbox).toEqual({ x0: 50, y0: 0, x1: 140, y1: 30 });
+  });
+
+  it('keeps ordinary punctuation and returns null when only junk is left', () => {
+    const line = { text: 'سۆز .', words: [word('سۆز', 0), word('.', 50)] };
+    expect(trimLineEdges(line)).toBe(line);
+    expect(trimLineEdges({ text: '|', words: [word('|', 0)] })).toBeNull();
+  });
+});
+
+describe('completeLeadingNumber', () => {
+  const original = { text: '2 نېمە دەيدۇ', confidence: 82, words: [word('2', 300), word('نېمە', 200), word('دەيدۇ', 100)] };
+
+  it('restores the leading digits layout analysis dropped', () => {
+    const reread = { words: [word('`', 360, 1), word('4152', 290), word('نېمە', 200)] };
+    const done = completeLeadingNumber(original, reread);
+    expect(done.text).toBe('4152 نېمە دەيدۇ');
+    expect(done.words[0]).toMatchObject({ text: '4152', bbox: { x0: 290, x1: 340 } });
+    expect(done.words.slice(1)).toEqual(original.words.slice(1));
+  });
+
+  it('leaves the line alone when the re-read number is not a longer form of it', () => {
+    expect(completeLeadingNumber(original, { words: [word('7', 300)] })).toBeNull();
+    expect(completeLeadingNumber(original, { words: [word('2', 300)] })).toBeNull();
+    expect(completeLeadingNumber(original, { words: [word('نېمە', 300)] })).toBeNull();
+    expect(completeLeadingNumber({ ...original, words: [word('سۆز', 0)] }, { words: [word('42', 0)] })).toBeNull();
+  });
+});
+
+describe('numberedLines', () => {
+  it('lists lines that begin with a number', () => {
+    const numbered = { ...line(100, '4 سۆز'), words: [word('4', 0), word('سۆز', 50)] };
+    const plain = { ...line(160, 'سۆز 4'), words: [word('سۆز', 0), word('4', 50)] };
+    expect(numberedLines([block([numbered, plain])])).toEqual([numbered]);
+  });
+});
+
+describe('mergeRecovered between blocks', () => {
+  it('gives a line outside every block a block of its own, in vertical order', () => {
+    const data = { text: '', blocks: [block([line(100, 'heading')]), block(evenLines([300, 360]))] };
+    const merged = mergeRecovered(data, [{ blockIndex: -1, lines: [line(200, 'lost', { confidence: 40 })], trusted: true }]);
+    expect(merged.blocks).toHaveLength(3);
+    expect(merged.text).toBe('heading\n\nlost\n\nL300\nL360\n');
+  });
+});
+
+describe('recoverMissedLines with pixels', () => {
+  it('re-reads a skipped row as a raw line and merges it', async () => {
+    const pixels = page([ROW_A, ROW_B, ROW_C]);
+    const data = {
+      text: 'A\nC\n',
+      blocks: [block([{ ...line(20, 'A', { x0: 50, x1: 350, h: 20 }) }, { ...line(100, 'C', { x0: 50, x1: 350, h: 20 }) }])],
+    };
+    const calls = [];
+    const worker = {
+      setParameters: vi.fn(async (p) => calls.push(p.tessedit_pageseg_mode)),
+      recognize: vi.fn(async (_image, { rectangle }) => ({
+        data: { blocks: [block([line(rectangle.top + 8, 'B', { x0: 120, x1: 330, h: 20, confidence: 70 })])] },
+      })),
+    };
+    const merged = await recoverMissedLines(worker, 'img', data, { restorePsm: 3, pixels });
+    expect(merged.text).toBe('A\nB\nC\n');
+    expect(merged.recoveredLines).toBe(1);
+    expect(calls[0]).toBe('13');
+    expect(calls[calls.length - 1]).toBe('3');
+  });
+
+  it('completes a verse number and keeps the rest of the line', async () => {
+    const verse = { ...line(100, '2 سۆز'), words: [word('2', 300), word('سۆز', 200)] };
+    const data = { text: '2 سۆز\n', blocks: [block([verse])] };
+    const worker = {
+      setParameters: vi.fn(),
+      recognize: vi.fn(async () => ({ data: { blocks: [block([{ ...line(100, '4152 سوز'), words: [word('4152', 290), word('سوز', 200)] }])] } })),
+    };
+    const result = await recoverMissedLines(worker, 'img', data, { restorePsm: 3 });
+    expect(result.text).toBe('4152 سۆز\n');
   });
 });
