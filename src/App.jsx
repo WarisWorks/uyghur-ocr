@@ -5,7 +5,7 @@ import {
   Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
-  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo,
+  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -28,6 +28,7 @@ import {
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
+import Guide from './components/Guide';
 import { formatForReading } from './reading/format';
 import { readingCopy, editCopy, keepCopy } from './reading/copy';
 import {
@@ -95,6 +96,13 @@ const EDIT_LABELS_UG = {
   redo: 'قايتا ئىشلىتىش',
 };
 
+/** The guide section named by the URL hash, '' for the guide's top, or null. */
+function guideSectionFromHash() {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash.replace(/^#/, '');
+  if (hash === 'guide') return '';
+  return hash.startsWith('guide-') ? hash.slice('guide-'.length) : null;
+}
+
 function App() {
   // Document state: pages, and which one is on screen.
   const [pages, setPages] = useState([]);
@@ -116,6 +124,34 @@ function App() {
   const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  // The guide lives at #guide (or #guide-<section>), so it can be linked to
+  // and the back button closes it.
+  const [guideSection, setGuideSection] = useState(() => guideSectionFromHash());
+  useEffect(() => {
+    const onHash = () => setGuideSection(guideSectionFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // Opening adds one history entry, so Back closes the guide; moving between
+  // its sections replaces that entry rather than adding more.
+  const guideOpenedHere = useRef(false);
+  const openGuide = (section) => {
+    guideOpenedHere.current = true;
+    window.location.hash = section ? `guide-${section}` : 'guide';
+  };
+  const showGuideSection = (section) => {
+    window.history.replaceState(window.history.state, '', `#guide-${section}`);
+    setGuideSection(section);
+  };
+  const closeGuide = useCallback(() => {
+    if (guideOpenedHere.current) {
+      guideOpenedHere.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      setGuideSection(null);
+    }
+  }, []);
   const [isDragging, setIsDragging] = useState(false);
   const [imageAdjustments, setImageAdjustments] = useState({
     brightness: 100,
@@ -956,6 +992,11 @@ function App() {
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
   const iconButtonClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600';
+  // Full-size buttons for the edit bar: a visible border and room to tap.
+  const editButtonBase = 'min-h-11 px-4 py-2.5 rounded-xl border text-sm font-medium flex items-center gap-2 transition-all active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
+  const editButtonClass = `${editButtonBase} ${darkMode
+    ? 'border-white/15 bg-white/5 text-gray-100 hover:border-indigo-400/60 hover:bg-white/10'
+    : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400 hover:bg-indigo-50'}`;
 
   const processedCount = pages.filter((p) => p.text).length;
 
@@ -1010,6 +1051,15 @@ function App() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => openGuide()}
+                className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-medium transition-all border ${darkMode ? 'border-white/20 bg-white/10 hover:bg-white/20 text-white' : 'border-black/10 bg-white/70 hover:bg-white text-slate-800'}`}
+                title="How to use Uyghur OCR"
+              >
+                <CircleHelp className="w-4 h-4" />
+                <span className="uyghur-text">قوللانما</span>
+                <span className="hidden sm:inline text-xs opacity-75">Guide</span>
+              </button>
               <button
                 onClick={() => setShowShortcuts(true)}
                 className={`p-2.5 rounded-xl transition-all ${darkMode ? 'hover:bg-white/10 text-white/70 hover:text-white' : 'hover:bg-black/10 text-slate-600 hover:text-slate-900'}`}
@@ -1606,6 +1656,7 @@ function App() {
                   onChange={setReadingMode}
                   darkMode={darkMode}
                   pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
+                  onHelp={() => openGuide('reading')}
                 />
               )}
 
@@ -1704,57 +1755,75 @@ function App() {
               )}
               <div hidden={Boolean(formatted)}>
                 {/* Edit bar: says plainly that the result is editable, and puts
-                    every way to edit it in one place. */}
-                <div className={`mb-2 flex items-center justify-between gap-2 flex-wrap text-xs ${textMutedClass}`}>
-                  <label htmlFor="result-text" className="flex items-center gap-2 cursor-text">
-                    <PencilLine className="w-4 h-4 text-indigo-400" />
-                    <span className={`font-medium ${textClass}`}>
-                      <span className="uyghur-text">{EDIT_LABELS_UG.edit}</span> · Edit
-                    </span>
-                    <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span>
-                    {isEdited && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400" data-testid="edited-badge">
-                        <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                    every way to edit it in one place, as full-size buttons. */}
+                <div className={`mb-3 rounded-2xl border p-4 ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
+                    <label htmlFor="result-text" className={`flex items-center gap-2.5 cursor-text ${textClass}`}>
+                      <span className="w-9 h-9 rounded-xl bg-indigo-500/15 flex items-center justify-center shrink-0">
+                        <PencilLine className="w-5 h-5 text-indigo-400" />
                       </span>
-                    )}
-                  </label>
-                  <span className="flex items-center gap-2 flex-wrap">
-                    <span className={`inline-flex rounded-lg overflow-hidden ${iconButtonClass}`} role="group" aria-label="Edit history">
-                      <button
-                        type="button"
-                        onClick={() => stepEdit(-1)}
-                        disabled={!canUndo(pageHistory)}
-                        className="px-2.5 py-1.5 flex items-center gap-1.5 disabled:opacity-40 hover:bg-white/10"
-                        title="Undo the last change (Ctrl+Z outside the text box)"
-                        aria-label="Undo"
-                      >
-                        <Undo className="w-3.5 h-3.5 rtl:-scale-x-100" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.undo}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => stepEdit(1)}
-                        disabled={!canRedo(pageHistory)}
-                        className="px-2.5 py-1.5 flex items-center gap-1.5 disabled:opacity-40 hover:bg-white/10"
-                        title="Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)"
-                        aria-label="Redo"
-                      >
-                        <Redo className="w-3.5 h-3.5 rtl:-scale-x-100" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.redo}</span>
-                      </button>
-                    </span>
+                      <span className="flex flex-col leading-tight">
+                        <span className="uyghur-text text-base font-semibold">{EDIT_LABELS_UG.edit}</span>
+                        <span className={`text-xs ${textMutedClass}`}>
+                          <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span> · Edit
+                        </span>
+                      </span>
+                      {isEdited && (
+                        <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
+                          <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                        </span>
+                      )}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => openGuide('edit')}
+                      className={`px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 transition-all ${
+                        darkMode ? 'text-indigo-300 hover:bg-white/10' : 'text-indigo-600 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <CircleHelp className="w-4 h-4" />
+                      <span className="uyghur-text">قانداق ئىشلىتىمەن؟</span>
+                      <span className="text-xs opacity-75" dir="ltr">How?</span>
+                    </button>
+                  </div>
+                  <div className="flex items-stretch gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => stepEdit(-1)}
+                      disabled={!canUndo(pageHistory)}
+                      className={`${editButtonClass} disabled:opacity-40 disabled:cursor-not-allowed`}
+                      title="Undo the last change (Ctrl+Z outside the text box)"
+                      aria-label="Undo"
+                    >
+                      <Undo className="w-4 h-4 rtl:-scale-x-100" />
+                      <span className="uyghur-text">{EDIT_LABELS_UG.undo}</span>
+                      <span className="text-xs opacity-70">Undo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepEdit(1)}
+                      disabled={!canRedo(pageHistory)}
+                      className={`${editButtonClass} disabled:opacity-40 disabled:cursor-not-allowed`}
+                      title="Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)"
+                      aria-label="Redo"
+                    >
+                      <Redo className="w-4 h-4 rtl:-scale-x-100" />
+                      <span className="uyghur-text">{EDIT_LABELS_UG.redo}</span>
+                      <span className="text-xs opacity-70">Redo</span>
+                    </button>
                     {ocrResult?.lines?.length > 0 && preprocessInfo && (
                       <button
                         type="button"
                         onClick={() => setShowBoxEditor(!showBoxEditor)}
                         aria-pressed={showBoxEditor}
-                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                          showBoxEditor ? 'bg-indigo-500 text-white' : iconButtonClass
-                        }`}
+                        className={showBoxEditor
+                          ? `${editButtonBase} border-indigo-500 bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25`
+                          : editButtonClass}
                         title="Fix words one by one on the page image"
                       >
-                        <ScanText className="w-3.5 h-3.5" />
+                        <ScanText className="w-4 h-4" />
                         <span className="uyghur-text">{EDIT_LABELS_UG.onImage}</span>
+                        <span className="text-xs opacity-70">Fix on image</span>
                       </button>
                     )}
                     {isEdited && (
@@ -1765,14 +1834,15 @@ function App() {
                             setText(ocrResult.text, 'restore');
                           }
                         }}
-                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${iconButtonClass}`}
+                        className={editButtonClass}
                         title="Restore the text as it was recognised"
                       >
-                        <Undo2 className="w-3.5 h-3.5" />
+                        <Undo2 className="w-4 h-4" />
                         <span className="uyghur-text">{EDIT_LABELS_UG.restore}</span>
+                        <span className="text-xs opacity-70">Restore</span>
                       </button>
                     )}
-                  </span>
+                  </div>
                 </div>
                 <div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
                   darkMode ? 'bg-black/40 border-white/15 hover:border-white/30' : 'bg-white border-slate-300 hover:border-slate-400'
@@ -1922,6 +1992,10 @@ function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {guideSection !== null && (
+        <Guide section={guideSection} darkMode={darkMode} onClose={closeGuide} onSection={showGuideSection} />
       )}
 
       {/* Keyboard Shortcuts Modal */}
