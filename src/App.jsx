@@ -5,7 +5,7 @@ import {
   Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
-  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
+  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp, SpellCheck,
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -18,7 +18,7 @@ import {
   shouldSuggestFallback,
   FallbackError,
 } from './ai';
-import { userDictionary, getLexicon } from './correction';
+import { userDictionary, getLexicon, ensureFullLexicon, applySafeCorrections } from './correction';
 import { openPdf, isPdfFile } from './pdf/render';
 import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob, joinPagesForText } from './export';
 import { directionFor } from './ocr/layout';
@@ -658,6 +658,16 @@ function App() {
           }
         }
 
+        // 4. Fix the OCR slips that are safe to fix without asking (Uyghur
+        //    only); the rest stay suggestions in Text check.
+        if (String(language).split('+').includes('uig') && result.text?.trim()) {
+          await ensureFullLexicon().catch(() => null);
+          const fixed = applySafeCorrections(result.text);
+          if (fixed.corrections.length) {
+            result = { ...result, text: fixed.text, recognizedText: result.text, autoCorrections: fixed.corrections };
+          }
+        }
+
         const updated = {
           text: result.text,
           confidence: result.confidence,
@@ -902,10 +912,19 @@ function App() {
     await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
   };
 
-  /** Pages for structured text exports: images are not needed, only text and boxes. */
-  const structuredPages = () => pagesRef.current
-    .filter((p) => p.text?.trim())
-    .map((p) => ({ text: p.text, result: p.preprocessInfo ? p.ocrResult : null, doc: p.doc }));
+  /**
+   * Pages for structured text exports: images are not needed, only text and
+   * boxes. Every page is kept, empty ones too, so the page breaks in the file
+   * line up with the source; nothing is exported when no page has text.
+   */
+  const structuredPages = () => {
+    const all = pagesRef.current.map((p) => ({
+      text: p.text ?? '',
+      result: p.preprocessInfo && p.text?.trim() ? p.ocrResult : null,
+      doc: p.text?.trim() ? p.doc : null,
+    }));
+    return all.some((p) => p.text.trim()) ? all : [];
+  };
 
   const downloadDocx = () => {
     const prepared = structuredPages();
@@ -1924,6 +1943,43 @@ function App() {
                     )}
                   </div>
                 </div>
+                {/* Automatic fixes: say what changed, and offer the way back. */}
+                {ocrResult?.autoCorrections?.length > 0 && ocrResult.recognizedText && (
+                  <details
+                    data-testid="auto-corrections"
+                    className={`mb-3 rounded-xl border px-4 py-2.5 text-sm ${
+                      darkMode ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-100' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    <summary className="cursor-pointer flex items-center gap-2 flex-wrap">
+                      <SpellCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span className="uyghur-text font-medium">{ocrResult.autoCorrections.length} سۆز ئاپتوماتىك تۈزىتىلدى</span>
+                      <span className="text-xs opacity-80" dir="ltr">{ocrResult.autoCorrections.length} words corrected automatically · show</span>
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <p className="text-xs opacity-80" dir="ltr">
+                        Only common OCR slips with one clear answer (ۇ/ۈ, a misplaced dot, ئ read as گ). Everything
+                        less certain is left for Text check.
+                      </p>
+                      <ul className="flex flex-wrap gap-1.5" dir="rtl">
+                        {ocrResult.autoCorrections.map((c) => (
+                          <li key={`${c.start}-${c.original}`} className={`uyghur-text px-2 py-0.5 rounded-lg ${darkMode ? 'bg-black/30' : 'bg-white'}`}>
+                            <span className="line-through opacity-60">{c.original}</span> ← {c.replacement}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        onClick={() => setText(ocrResult.recognizedText, 'restore')}
+                        className={editButtonClass}
+                      >
+                        <Undo2 className="w-4 h-4" />
+                        <span className="uyghur-text">تۈزىتىشلەرنى بىكار قىلىش</span>
+                        <span className="text-xs opacity-70">Undo these fixes</span>
+                      </button>
+                    </div>
+                  </details>
+                )}
                 <div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
                   darkMode ? 'bg-black/40 border-white/15 hover:border-white/30' : 'bg-white border-slate-300 hover:border-slate-400'
                 }`}>

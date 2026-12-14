@@ -21,6 +21,7 @@ import { UserDictionary, addLexiconInitializer } from '@uyghurcommunity/spell';
 
 export * from '@uyghurcommunity/spell';
 export { CorrectionRecorder, recorder } from './corpus';
+export { safeCorrections, applySafeCorrections } from './autocorrect';
 
 /** The storage key from before the engine moved to the package, so saved words survive. */
 export const USER_DICTIONARY_KEY = 'uyghur-ocr:user-dictionary';

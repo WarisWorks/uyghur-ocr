@@ -98,3 +98,18 @@ describe('pageStructure', () => {
     expect(pageStructure({ text: 'سالام', result: null })).toEqual([{ type: 'paragraph', text: 'سالام' }]);
   });
 });
+
+describe('pages with no text', () => {
+  it('keeps an empty page, so page breaks line up with the source', async () => {
+    const { exportDocx } = await import('../index');
+    const { vi } = await import('vitest');
+    const bytesModule = await import('../bytes');
+    const spy = vi.spyOn(bytesModule, 'downloadBlob').mockImplementation(() => {});
+    try {
+      const out = exportDocx([{ text: 'بىرىنچى بەت' }, { text: '' }, { text: 'ئۈچىنچى بەت' }]);
+      expect(out.pages).toBe(3);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
