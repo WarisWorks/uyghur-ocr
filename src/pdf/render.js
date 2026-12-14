@@ -12,6 +12,8 @@
  * when it is about to be recognised or shown.
  */
 
+import { pdfjsWasmUrl } from './assets.js';
+
 /** Target longest edge for OCR renders — about 250 DPI for A4. */
 const OCR_LONGEST_EDGE = 2800;
 
@@ -63,7 +65,9 @@ export function isPdfFile(file) {
 export async function openPdf(file) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjs.getDocument({ data });
+  // Without wasmUrl pdf.js cannot load its JPEG 2000 / JBIG2 / ICC decoders,
+  // and pages built from such images render blank (see ./assets.js).
+  const task = pdfjs.getDocument({ data, wasmUrl: pdfjsWasmUrl(pdfjs.version, import.meta.env.BASE_URL) });
   const doc = await task.promise;
 
   if (doc.numPages > MAX_PDF_PAGES) {
