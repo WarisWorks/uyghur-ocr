@@ -20,6 +20,7 @@ Free, open-source OCR for printed Uyghur in Arabic script. It turns photos, scan
   - a table of common OCR confusions.
 - **Spelling check with [Imla](https://imla.idirak.com).** After recognition, press *Check spelling with Imla* to check the Uyghur words of the page, or of every page of a PDF, against Imla's 441,000-word spelling dictionary and its list of common misspellings (data from [UyghurEdit++](https://github.com/gheyret/UyghurEditPP)).
   - Misspelled words are grouped, with the pages they are on; one click replaces every occurrence, and Undo still works.
+  - After a check, the page image and the results sit side by side for comparison (stacked on narrow screens; a *Stacked* / *Side by side* button switches). Clicking a page number shows that page's image.
   - Only the distinct words are sent to imla.idirak.com, and only when you press the button. The image never leaves the device.
 - **Personal dictionary.** Words you confirm are remembered, so corrections improve as you use it.
 - **Word-level editor.** Fix the text directly on the page image, box by box.

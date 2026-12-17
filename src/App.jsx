@@ -27,7 +27,7 @@ import {
 } from './storage/history';
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
-import ImlaSpellPanel from './components/ImlaSpellPanel';
+import ImlaSpellPanel, { useImlaSpellCheck } from './components/ImlaSpellPanel';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
 import Guide from './components/Guide';
 import { formatForReading } from './reading/format';
@@ -262,6 +262,13 @@ function App() {
     setEditHistory((prev) => ({ ...prev, [target.id]: recordEdit(prev[target.id], before, { kind: 'check' }) }));
     patchPage(index, { text: value });
   }, [patchPage]);
+
+  // Imla spelling check. Its state lives here, not in the panel, so the panel
+  // keeps its results when it moves into the side-by-side comparison layout.
+  const imlaCheck = useImlaSpellCheck({ pages, activePage, onApplyToPage: setPageText });
+  /** Show the Imla results next to the page image once there are any. */
+  const [preferSideBySide, setPreferSideBySide] = useState(true);
+  const compareLayout = hasDocument && imlaCheck.hasResults && preferSideBySide;
 
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
@@ -1193,7 +1200,7 @@ function App() {
         ref={mainContentRef}
         className={`flex-1 py-12 px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
       >
-        <div className="max-w-4xl mx-auto">
+        <div className={`${compareLayout ? 'max-w-7xl' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
           {/* Section Header */}
           <div className="text-center mb-8">
             <h2 className={`text-2xl md:text-3xl font-bold mb-2 ${textClass}`}>
@@ -1227,14 +1234,23 @@ function App() {
             </div>
           </div>
 
-          {/* Upload Area */}
+          {/* Upload Area. After an Imla spelling check it shares a row with
+              the check's results, so the page image and the misspelled words
+              can be compared side by side (stacked again on narrow screens).
+              The wrapper is always there, so switching layout never remounts
+              the upload card. */}
+          <div
+            className={compareLayout ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start mb-6' : ''}
+            data-testid="compare-layout"
+            data-layout={compareLayout ? 'side-by-side' : 'stacked'}
+          >
           <div
             ref={dropZoneRef}
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
             onDrop={handleDrop}
-            className={`rounded-3xl p-6 mb-6 border backdrop-blur-xl transition-all duration-300 ${cardClass} ${
+            className={`rounded-3xl p-6 border backdrop-blur-xl transition-all duration-300 ${compareLayout ? 'min-w-0' : 'mb-6'} ${cardClass} ${
               isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.02]' : ''
             }`}
           >
@@ -1455,7 +1471,7 @@ function App() {
                     <img
                       src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
                       alt="Uploaded"
-                      className="w-full max-h-[350px] object-contain rounded-xl"
+                      className={`w-full ${compareLayout ? 'max-h-[75vh]' : 'max-h-[350px]'} object-contain rounded-xl`}
                       style={showPreprocessedPreview && preprocessInfo ? undefined : {
                         filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
                         transform: `rotate(${imageAdjustments.rotation}deg)`
@@ -1587,6 +1603,22 @@ function App() {
                 )}
               </div>
             )}
+          </div>
+
+          {compareLayout && (
+            <div className="min-w-0 lg:sticky lg:top-4">
+              <ImlaSpellPanel
+                check={imlaCheck}
+                pages={pages}
+                activePage={activePage}
+                darkMode={darkMode}
+                disabled={isProcessing}
+                onGoToPage={setActivePage}
+                sideBySide
+                onToggleLayout={() => setPreferSideBySide(false)}
+              />
+            </div>
+          )}
           </div>
 
           {/* Result Area */}
@@ -1745,14 +1777,15 @@ function App() {
 
               {/* Spelling check against Imla's full dictionary. On a button
                   press only, because it sends the words to imla.idirak.com. */}
-              {pages.some((p) => (p.text ?? '').trim()) && (
+              {!compareLayout && pages.some((p) => (p.text ?? '').trim()) && (
                 <ImlaSpellPanel
+                  check={imlaCheck}
                   pages={pages}
                   activePage={activePage}
                   darkMode={darkMode}
                   disabled={isProcessing}
-                  onApplyToPage={setPageText}
                   onGoToPage={setActivePage}
+                  onToggleLayout={imlaCheck.hasResults ? () => setPreferSideBySide(true) : undefined}
                 />
               )}
 
