@@ -6,6 +6,7 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
   ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
@@ -28,6 +29,7 @@ import {
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
 import ImlaSpellPanel, { useImlaSpellCheck } from './components/ImlaSpellPanel';
+import ExtractedTextView from './components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
 import Guide from './components/Guide';
 import { formatForReading } from './reading/format';
@@ -269,6 +271,9 @@ function App() {
   /** Show the Imla results next to the page image once there are any. */
   const [preferSideBySide, setPreferSideBySide] = useState(true);
   const compareLayout = hasDocument && imlaCheck.hasResults && preferSideBySide;
+  /** In that layout, what the file side shows: the original file or the extracted text. */
+  const [compareView, setCompareView] = useState('original');
+  const showExtractedText = compareLayout && compareView === 'text';
 
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
@@ -1465,6 +1470,57 @@ function App() {
                   </div>
                 )}
 
+                {/* In the side-by-side layout, switch this side between the
+                    original file and the extracted text, to check the flagged
+                    words against either. */}
+                {compareLayout && (
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div
+                      className={`flex items-center gap-0.5 rounded-xl p-1 ${darkMode ? 'bg-black/40 border border-white/10' : 'bg-slate-100 border border-slate-200'}`}
+                      role="tablist"
+                      aria-label="Compare the spelling results with"
+                    >
+                      {[
+                        { id: 'original', icon: <ImageIcon className="w-4 h-4" />, ug: 'ئەسلى ھۆججەت', en: 'Original file' },
+                        { id: 'text', icon: <FileText className="w-4 h-4" />, ug: 'ئېلىنغان تېكىست', en: 'Extracted text' },
+                      ].map(({ id, icon, ug, en }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          aria-selected={compareView === id}
+                          onClick={() => setCompareView(id)}
+                          className={`px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-colors ${
+                            compareView === id
+                              ? 'bg-indigo-600 text-white shadow'
+                              : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {icon}
+                          <span className="uyghur-text">{ug}</span>
+                          <span className="text-xs opacity-75">{en}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {showExtractedText && imlaCheck.activePageIssues.length > 0 && (
+                      <span dir="ltr" className={`text-xs ${textMutedClass}`}>
+                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click one to find it in the list
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {showExtractedText ? (
+                  <ExtractedTextView
+                    text={text}
+                    issues={imlaCheck.activePageIssues}
+                    focus={imlaCheck.focus}
+                    onFocus={(word) => imlaCheck.setFocus({ word, from: 'text' })}
+                    darkMode={darkMode}
+                    emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                  />
+                ) : (
+                  <>
                 {/* Image Preview */}
                 <div className="relative overflow-hidden rounded-2xl">
                   {image ? (
@@ -1500,6 +1556,8 @@ function App() {
                     </span>
                   )}
                 </div>
+                  </>
+                )}
 
                 {/* What preprocessing did — shown after a run so the result is
                     explainable rather than magic. */}

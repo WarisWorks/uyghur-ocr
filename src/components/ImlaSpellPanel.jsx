@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   SpellCheck, Loader2, RefreshCw, X, BookPlus, EyeOff, ExternalLink, AlertTriangle, CheckCircle2, Columns2, Rows2,
 } from 'lucide-react';
@@ -152,13 +152,28 @@ export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
   const ignoreWord = (group) => setIgnored((previous) => new Set(previous).add(group.normalized));
   const learnWord = (group) => userDictionary.learn(group.normalized);
 
+  // The misspelled words of the page on screen, with their offsets: what the
+  // extracted-text view highlights.
+  const activePageIssues = useMemo(() => {
+    if (!results) return [];
+    return findIssues(pages[activePage]?.text ?? '', results, { ignored })
+      .issues.filter((issue) => !userDictionary.has(issue.normalized));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, ignored, pages, activePage, dictionaryVersion]);
+
+  /**
+   * The word pointed at in either place, so the list and the extracted text
+   * can point to each other: `{ word, from: 'list' | 'text' }` or null.
+   */
+  const [focus, setFocus] = useState(null);
+
   const hasText = pageIndexes.some((i) => (pages[i]?.text ?? '').trim());
   const checking = status === 'checking';
   const stale = Boolean(summary && (summary.unchecked > 0 || checkedScope !== effectiveScope));
 
   return {
     isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
-    summary, hasText, checking, stale, hasResults: summary !== null,
+    summary, hasText, checking, stale, hasResults: summary !== null, activePageIssues, focus, setFocus,
     runCheck, cancel, fixWord, ignoreWord, learnWord,
   };
 }
@@ -178,7 +193,24 @@ export default function ImlaSpellPanel({
   const {
     isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
     summary, hasText, hasResults, checking, stale, runCheck, cancel, fixWord, ignoreWord, learnWord,
+    focus, setFocus,
   } = check;
+  const listRef = useRef(null);
+
+  // A word clicked in the extracted text: bring its entry into view, showing
+  // more of the list first if it is past the part on screen.
+  const focusedIndex = focus?.from === 'text' && summary
+    ? summary.list.findIndex((group) => group.normalized === focus.word)
+    : -1;
+  useEffect(() => {
+    if (focusedIndex < 0) return;
+    if (focusedIndex >= shown) {
+      setShown(focusedIndex + 1);
+      return;
+    }
+    const item = listRef.current?.querySelector(`[data-word="${CSS.escape(focus.word)}"]`);
+    item?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [focusedIndex, focus, shown, setShown]);
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
@@ -319,9 +351,17 @@ export default function ImlaSpellPanel({
           </div>
 
           {summary.list.length > 0 && (
-            <ul className="space-y-2">
+            <ul className="space-y-2" ref={listRef}>
               {summary.list.slice(0, shown).map((group) => (
-                <li key={group.normalized} className={`rounded-lg p-3 ${cardClass}`}>
+                <li
+                  key={group.normalized}
+                  data-word={group.normalized}
+                  onMouseEnter={() => setFocus({ word: group.normalized, from: 'list' })}
+                  onMouseLeave={() => setFocus((current) => (current?.from === 'list' ? null : current))}
+                  className={`rounded-lg p-3 transition-shadow ${cardClass} ${
+                    focus?.word === group.normalized ? 'ring-2 ring-red-400/70' : ''
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="min-w-0 space-y-2">
                       <div className="flex items-center gap-2 flex-wrap">
