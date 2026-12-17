@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
-  Upload, FileText, Copy, Loader2, X, CheckCircle,
-  Languages, Instagram, Twitter, Youtube, Globe, Sparkles, History,
-  Sun, Moon, Volume2, VolumeX, Keyboard, Trash2,
-  MessageCircle, Send, RotateCcw, Contrast, ChevronDown, Scan, Coffee,
-  Wand2, SlidersHorizontal, Sparkle, AlertTriangle, ScanText,
-  ChevronLeft, ChevronRight, WifiOff, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
+  FileText, Copy, Loader2, X, CheckCircle,
+  Languages, History,
+  Sun, Volume2, VolumeX, Trash2,
+  MessageCircle, Send, RotateCcw, Contrast, ScanText,
+  Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
+  ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
   Image as ImageIcon,
 } from 'lucide-react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
@@ -31,7 +31,6 @@ import CorrectionPanel from '../components/CorrectionPanel';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from '../components/ReadingFormat';
-import Guide from '../components/Guide';
 import { formatForReading } from '../reading/format';
 import { readingCopy, editCopy, keepCopy } from '../reading/copy';
 import {
@@ -42,6 +41,8 @@ import PageStrip from '../components/PageStrip';
 import ScriptSwitch from '../components/ScriptSwitch';
 import ExportMenu from '../components/ExportMenu';
 import { consumeShareParam, takeSharedFiles } from '../pwa/share';
+import { takePendingFiles } from '../routing/handoff';
+import { ocrPage as ocrPageCopy } from '../content/landing';
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
@@ -119,14 +120,11 @@ function pageOutcome(text) {
   return letterCount(text) < MIN_LETTERS ? 'empty' : 'ok';
 }
 
-/** The guide section named by the URL hash, '' for the guide's top, or null. */
-function guideSectionFromHash() {
-  const hash = typeof window === 'undefined' ? '' : window.location.hash.replace(/^#/, '');
-  if (hash === 'guide') return '';
-  return hash.startsWith('guide-') ? hash.slice('guide-'.length) : null;
-}
-
-export default function OcrPage() {
+/**
+ * The OCR tool: language, upload, recognition, results, history. The header,
+ * footer, Guide and shortcuts dialog belong to the app shell (App.jsx).
+ */
+export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, setShowHistory }) {
   // Document state: pages, and which one is on screen.
   const [pages, setPages] = useState([]);
   const [activePage, setActivePage] = useState(0);
@@ -141,42 +139,11 @@ export default function OcrPage() {
   const [language, setLanguage] = useState('uig');
 
   // New feature states
-  const [darkMode, setDarkMode] = useState(true);
   const [history, setHistory] = useState([]);
-  const [showHistory, setShowHistory] = useState(false);
   const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [showShortcuts, setShowShortcuts] = useState(false);
   // What the last "read all pages" run left unread, shown until dismissed.
   const [batchSummary, setBatchSummary] = useState(null);
-  // The guide lives at #guide (or #guide-<section>), so it can be linked to
-  // and the back button closes it.
-  const [guideSection, setGuideSection] = useState(() => guideSectionFromHash());
-  useEffect(() => {
-    const onHash = () => setGuideSection(guideSectionFromHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-  // Opening adds one history entry, so Back closes the guide; moving between
-  // its sections replaces that entry rather than adding more.
-  const guideOpenedHere = useRef(false);
-  const openGuide = (section) => {
-    guideOpenedHere.current = true;
-    window.location.hash = section ? `guide-${section}` : 'guide';
-  };
-  const showGuideSection = (section) => {
-    window.history.replaceState(window.history.state, '', `#guide-${section}`);
-    setGuideSection(section);
-  };
-  const closeGuide = useCallback(() => {
-    if (guideOpenedHere.current) {
-      guideOpenedHere.current = false;
-      window.history.back();
-    } else {
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-      setGuideSection(null);
-    }
-  }, []);
   const [isDragging, setIsDragging] = useState(false);
   const [imageAdjustments, setImageAdjustments] = useState({
     brightness: 100,
@@ -184,7 +151,6 @@ export default function OcrPage() {
     rotation: 0
   });
   const [showImageTools, setShowImageTools] = useState(false);
-  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
 
   // Preprocessing + segmentation controls
   const [preprocessPreset, setPreprocessPreset] = useState('auto');
@@ -214,7 +180,6 @@ export default function OcrPage() {
   const cameraInputRef = useRef(null);
   const historyImportRef = useRef(null);
   const dropZoneRef = useRef(null);
-  const mainContentRef = useRef(null);
   /** Open PDFs, closed when the document is cleared. */
   const openPdfsRef = useRef([]);
   /** Latest pages, for async work that outlives the render it started in. */
@@ -334,10 +299,6 @@ export default function OcrPage() {
     setReading((prev) => ({ ...prev, [page.id]: { ...prev[page.id], overrides: {}, forText: text } }));
   };
 
-  const scrollToContent = () => {
-    mainContentRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   const languages = [
     { code: 'uig', name: 'ئۇيغۇرچە', nameEn: 'Uyghur' },
     { code: 'ara', name: 'ئەرەبچە', nameEn: 'Arabic' },
@@ -346,14 +307,10 @@ export default function OcrPage() {
     { code: 'tur', name: 'تۈركچە', nameEn: 'Turkish' },
   ];
 
-  // Load history (migrating the old localStorage copy on first run) and theme.
+  // Load history (migrating the old localStorage copy on first run).
   useEffect(() => {
     let cancelled = false;
     loadHistory().then((items) => { if (!cancelled) setHistory(items); });
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme) {
-      setDarkMode(savedTheme === 'dark');
-    }
     return () => { cancelled = true; };
   }, []);
 
@@ -367,17 +324,6 @@ export default function OcrPage() {
       setAiQuota(info.quota ?? null);
     });
     return () => { cancelled = true; };
-  }, []);
-
-  // Offline indicator: on-device OCR keeps working, the AI fallback does not.
-  useEffect(() => {
-    const update = () => setIsOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
   }, []);
 
   // Release the OCR worker and any open PDFs when the app goes away.
@@ -445,12 +391,6 @@ export default function OcrPage() {
     });
     setHistory(items);
   }, [documentId, documentName, language]);
-
-  // Toggle theme
-  const toggleTheme = () => {
-    setDarkMode(!darkMode);
-    localStorage.setItem('theme', !darkMode ? 'dark' : 'light');
-  };
 
   // Check if mobile device
   const isMobile = () => {
@@ -589,6 +529,12 @@ export default function OcrPage() {
   // Paste from clipboard
   const processFilesRef = useRef(processFiles);
   useEffect(() => { processFilesRef.current = processFiles; });
+
+  // An image pasted on the landing page arrives here, already chosen.
+  useEffect(() => {
+    const files = takePendingFiles();
+    if (files.length) processFilesRef.current(files);
+  }, []);
 
   // Files shared into the installed app arrive through the service worker.
   useEffect(() => {
@@ -808,14 +754,9 @@ export default function OcrPage() {
         if (e.key === 'y' || e.shiftKey) handlers.redoEdit?.();
         else handlers.undoEdit?.();
       }
-      // Escape to clear
+      // Escape to clear (the shell closes its own dialogs)
       if (e.key === 'Escape') {
         setShowHistory(false);
-        setShowShortcuts(false);
-      }
-      // ? to show shortcuts
-      if (e.key === '?' && !e.shiftKey) {
-        setShowShortcuts(true);
       }
       // [ and ] to page through a multi-page document
       if (document.activeElement.tagName !== 'TEXTAREA' && document.activeElement.tagName !== 'INPUT') {
@@ -826,7 +767,7 @@ export default function OcrPage() {
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [image, isProcessing, text]);
+  }, [image, isProcessing, text, setShowHistory]);
 
   // Escalate to the vision model. Always user-initiated: this is the only path
   // in the app that sends an image off the device.
@@ -1052,10 +993,6 @@ export default function OcrPage() {
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const charCount = text.length;
 
-  const bgClass = darkMode
-    ? 'bg-black'
-    : 'bg-gradient-to-br from-slate-100 to-indigo-100';
-
   const cardClass = darkMode
     ? 'bg-gradient-to-b from-white/[0.08] to-white/[0.02] border-white/10'
     : 'bg-white/80 border-slate-200 shadow-lg';
@@ -1072,147 +1009,21 @@ export default function OcrPage() {
   const processedCount = pages.filter((p) => p.text).length;
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-300 ${bgClass}`}>
-
-      {/* Hero Section with Video Background */}
-      <section className="relative h-[70vh] min-h-[500px] w-full overflow-hidden">
-        {/* Video Background */}
-        <video
-          key={darkMode ? 'dark' : 'light'}
-          autoPlay
-          loop
-          muted
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover"
-        >
-          <source
-            src={darkMode
-              ? "https://pub-e996a69c756e4a53b179008287248f05.r2.dev/hero-27.mp4"
-              : "https://pub-e996a69c756e4a53b179008287248f05.r2.dev/hero-13.mp4"
-            }
-            type="video/mp4"
-          />
-        </video>
-
-        {/* Overlay */}
-        <div className={`absolute inset-0 ${
-          darkMode
-            ? 'bg-gradient-to-b from-black/60 via-black/40 to-black'
-            : 'bg-gradient-to-b from-white/40 via-white/20 to-white'
-        }`} />
-
-        {/* Header - positioned over video */}
-        <header className="absolute top-0 left-0 right-0 z-40">
-          <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
-                <Sparkles className="w-5 h-5 text-white" />
-              </div>
-              <span className={`font-bold text-lg ${darkMode ? 'text-white' : 'text-slate-900'}`}>Uyghur OCR</span>
-              {!isOnline && (
-                <span
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  title="You are offline. On-device OCR still works; the AI fallback needs a connection."
-                >
-                  <WifiOff className="w-3 h-3" />
-                  <span className="uyghur-text">تورسىز</span>
-                  <span className="opacity-70">Offline</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => openGuide()}
-                className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-medium transition-all border ${darkMode ? 'border-white/20 bg-white/10 hover:bg-white/20 text-white' : 'border-black/10 bg-white/70 hover:bg-white text-slate-800'}`}
-                title="How to use Uyghur OCR"
-              >
-                <CircleHelp className="w-4 h-4" />
-                <span className="uyghur-text">قوللانما</span>
-                <span className="hidden sm:inline text-xs opacity-75">Guide</span>
-              </button>
-              <button
-                onClick={() => setShowShortcuts(true)}
-                className={`p-2.5 rounded-xl transition-all ${darkMode ? 'hover:bg-white/10 text-white/70 hover:text-white' : 'hover:bg-black/10 text-slate-600 hover:text-slate-900'}`}
-                title="Keyboard Shortcuts (?)"
-              >
-                <Keyboard className="w-5 h-5" />
-              </button>
-              <button
-                onClick={() => setShowHistory(true)}
-                className={`p-2.5 rounded-xl transition-all ${darkMode ? 'hover:bg-white/10 text-white/70 hover:text-white' : 'hover:bg-black/10 text-slate-600 hover:text-slate-900'}`}
-                title="History"
-              >
-                <History className="w-5 h-5" />
-              </button>
-              <button
-                onClick={toggleTheme}
-                className={`p-2.5 rounded-xl transition-all ${darkMode ? 'hover:bg-white/10 text-white/70 hover:text-white' : 'hover:bg-black/10 text-slate-600 hover:text-slate-900'}`}
-                title="Toggle Theme"
-              >
-                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Hero Content */}
-        <div className="relative z-10 h-full flex flex-col items-center justify-center text-center px-4 pt-16">
-          <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full backdrop-blur-sm border text-xs mb-4 ${
-            darkMode
-              ? 'bg-white/10 border-white/20 text-white/90'
-              : 'bg-black/10 border-black/20 text-slate-800'
-          }`}>
-            <Scan className="w-3.5 h-3.5" />
-            <span>AI-Powered Text Recognition</span>
-          </div>
-
-          <h1 className={`text-3xl md:text-5xl font-bold mb-3 leading-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-            <span className="uyghur-text">رەسىمدىن تېكىست ئېلىش</span>
-          </h1>
-
-          <p className={`text-base md:text-lg mb-2 max-w-xl ${darkMode ? 'text-white/70' : 'text-slate-700'}`}>
-            <span className="uyghur-text">ئۇيغۇرچە، ئەرەبچە، ئىنگلىزچە تېكىستنى ئاپتوماتىك تونۇش</span>
-          </p>
-
-        <p className={`text-sm mb-6 max-w-md ${darkMode ? 'text-white/50' : 'text-slate-600'}`}>
-            Extract text from images and PDFs instantly — on your device, even offline
-          </p>
-
-          <button
-            onClick={scrollToContent}
-            className="group px-8 py-4 rounded-xl font-semibold flex items-center gap-3 transition-all duration-300 hover:scale-[1.02] hover:-translate-y-0.5 bg-slate-900 text-white border border-slate-900/80 hover:bg-slate-800 hover:border-slate-700"
-          >
-            <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center border border-white/20">
-              <Upload className="w-5 h-5" />
-            </span>
-            <span className="flex flex-col items-start">
-              <span className="uyghur-text text-lg">باشلاش</span>
-              <span className="text-xs text-white/70 font-normal">Get Started</span>
-            </span>
-            <ChevronDown className="w-5 h-5 ml-2" />
-          </button>
-        </div>
-
-        {/* Scroll indicator */}
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 animate-bounce">
-          <ChevronDown className={`w-6 h-6 ${darkMode ? 'text-white/40' : 'text-slate-400'}`} />
-        </div>
-      </section>
-
+    <>
       {/* Main Content */}
       <main
-        ref={mainContentRef}
-        className={`flex-1 py-12 px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
+        className={`flex-1 py-8 md:py-10 px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
       >
         <div className={`${compareLayout ? 'max-w-7xl' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
           {/* Section Header */}
           <div className="text-center mb-8">
-            <h2 className={`text-2xl md:text-3xl font-bold mb-2 ${textClass}`}>
+            <h1 className={`text-2xl md:text-3xl font-bold ${textClass}`}>
+              <span lang="ug" className="uyghur-text block">{ocrPageCopy.title.ug}</span>
+              <span lang="en" dir="ltr" className={`block mt-1 text-sm md:text-base font-medium ${textMutedClass}`}>{ocrPageCopy.title.en}</span>
+            </h1>
+            <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
               <span className="uyghur-text">تىل تاللاڭ ۋە رەسىم يۈكلەڭ</span>
-            </h2>
-            <p className={`${textMutedClass} flex items-center justify-center gap-2`}>
-              Select language and upload images or a PDF
+              <span dir="ltr">Select language and upload images or a PDF</span>
               <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Ctrl+V to paste</span>
             </p>
           </div>
@@ -2062,42 +1873,6 @@ export default function OcrPage() {
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className={`py-6 border-t ${darkMode ? 'border-white/5 bg-black' : 'border-slate-200 bg-white'}`}>
-        <div className="flex justify-center items-center gap-3">
-          {[
-            { href: 'https://instagram.com/uyghurai', icon: Instagram, hoverClass: 'hover:bg-gradient-to-br hover:from-purple-600 hover:to-pink-500' },
-            { href: 'https://twitter.com/uyghurai', icon: Twitter, hoverClass: 'hover:bg-slate-800' },
-            { href: 'https://youtube.com/@UyghurAI', icon: Youtube, hoverClass: 'hover:bg-red-600' },
-            { href: 'https://idirak.com', icon: Globe, hoverClass: 'hover:bg-gradient-to-br hover:from-indigo-600 hover:to-purple-600' },
-            { href: 'https://ko-fi.com/uyghurAI', icon: Coffee, hoverClass: 'hover:bg-yellow-500' },
-          ].map(({ href, icon: Icon, hoverClass }) => (
-            <a
-              key={href}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:text-white ${
-                darkMode
-                  ? `bg-white/5 text-gray-500 border border-white/5 ${hoverClass}`
-                  : `bg-slate-100 text-slate-500 border border-slate-200 ${hoverClass}`
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-            </a>
-          ))}
-        </div>
-        <nav aria-label="Idirak network" className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
-          <strong lang="ug" dir="rtl">ئىدراك تورى</strong>
-          <a href="https://www.idirak.com/">Idirak</a>
-          <a href="https://www.idirak.com/projects">Projects</a>
-          <a href="https://lughet.idirak.com/">Lughet</a>
-          <a href="https://ogen.idirak.com/">Ogen</a>
-          <a href="https://elipbe.idirak.com/">Elipbe</a>
-          <a href="https://bilik.idirak.com/">Bilik</a>
-        </nav>
-      </footer>
-
       {/* History Modal */}
       {showHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowHistory(false)}>
@@ -2192,50 +1967,7 @@ export default function OcrPage() {
         </div>
       )}
 
-      {guideSection !== null && (
-        <Guide section={guideSection} darkMode={darkMode} onClose={closeGuide} onSection={showGuideSection} />
-      )}
-
-      {/* Keyboard Shortcuts Modal */}
-      {showShortcuts && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowShortcuts(false)}>
-          <div
-            className={`w-full max-w-md rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
-                <Keyboard className="w-5 h-5 text-indigo-400" />
-                Keyboard Shortcuts
-              </h3>
-              <button
-                onClick={() => setShowShortcuts(false)}
-                className={`p-2 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              {[
-                { key: 'Ctrl + V', action: 'Paste image from clipboard' },
-                { key: 'Ctrl + Enter', action: 'Process image (OCR)' },
-                { key: 'Ctrl + C', action: 'Copy extracted text' },
-                { key: 'Ctrl + S', action: 'Download text file' },
-                { key: 'Ctrl + Z  /  Ctrl + Y', action: 'Undo / redo a change (outside the text box)' },
-                { key: '[  /  ]', action: 'Previous / next page' },
-                { key: '?', action: 'Show shortcuts' },
-                { key: 'Esc', action: 'Close modals' },
-              ].map(({ key, action }) => (
-                <div key={key} className={`flex items-center justify-between py-2 border-b ${darkMode ? 'border-white/5' : 'border-slate-100'}`}>
-                  <span className={textMutedClass}>{action}</span>
-                  <kbd className={`px-2 py-1 rounded text-xs font-mono ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`}>{key}</kbd>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
