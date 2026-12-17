@@ -217,3 +217,21 @@ export const ocrPage = {
 
 /** Loading message while the OCR tool's code downloads. */
 export const loading = { ug: 'يۈكلىنىۋاتىدۇ…', en: 'Loading…' };
+
+/**
+ * Search-engine title and description of each page. The build writes them
+ * into index.html and ocr/index.html (see scripts/page-meta.mjs), and the app
+ * sets them again when moving between pages. Uyghur first, then English.
+ */
+export const meta = {
+  home: {
+    path: '/',
+    title: 'رەسىمدىن تېكىست ئېلىش · Uyghur OCR: Free Uyghur Text Recognition | ئىدراك',
+    description: 'ئۇيغۇرچە، ئەرەبچە، ئىنگلىزچە، رۇسچە ۋە تۈركچە تېكىستنى رەسىم ۋە PDF دىن ھەقسىز ئېلىڭ، ئۈسكۈنىڭىزدە، تورسىزمۇ. Free OCR for printed Uyghur Arabic script, Arabic, English, Russian and Turkish: extract text from images and PDFs on your device, even offline. No sign-up.',
+  },
+  ocr: {
+    path: '/ocr',
+    title: 'تېكىست ئېلىش قورالى · Uyghur OCR Tool: Image & PDF to Text | ئىدراك',
+    description: 'رەسىم ياكى PDF نى يۈكلەڭ، چاپلاڭ ياكى كامېرادا تارتىڭ، ئۇيغۇرچە تېكىستكە ئايلاندۇرۇڭ. Upload, paste or photograph an image or PDF and turn printed Uyghur, Arabic, English, Russian or Turkish into editable text, right in your browser.',
+  },
+};

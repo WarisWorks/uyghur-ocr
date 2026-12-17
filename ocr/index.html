@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ug" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+
+    <!-- The OCR tool page (/ocr). Title, description and URL are filled in
+         from src/content/landing.js at build time (scripts/page-meta.mjs). -->
+    <title>{{PAGE_TITLE}}</title>
+    <meta name="title" content="{{PAGE_TITLE}}" />
+    <meta name="description" content="{{PAGE_DESCRIPTION}}" />
+    <meta name="keywords" content="Uyghur OCR, ئۇيغۇرچە OCR, Uyghur text recognition, extract Uyghur text from image, Uyghur PDF to text, رەسىمدىن تېكىست ئېلىش, Arabic script OCR, image to Uyghur text, free Uyghur OCR online, offline OCR" />
+    <meta name="author" content="UyghurAI - ئىدراك" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="language" content="Uyghur, English" />
+
+    <!-- Viewport & Mobile -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <meta name="theme-color" content="#6366f1" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Uyghur OCR" />
+    <meta name="application-name" content="Uyghur OCR by UyghurAI" />
+    <meta name="msapplication-TileColor" content="#6366f1" />
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/x-icon" href="/icons/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48x48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="{{PAGE_URL}}" />
+    <meta property="og:title" content="{{PAGE_TITLE}}" />
+    <meta property="og:description" content="{{PAGE_DESCRIPTION}}" />
+    <meta property="og:image" content="https://ocr.idirak.com/og_image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Uyghur OCR - Uyghur script recognition tool by UyghurAI ئىدراك" />
+    <meta property="og:site_name" content="UyghurAI - ئىدراك" />
+    <meta property="og:locale" content="ug_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="{{PAGE_URL}}" />
+    <meta name="twitter:title" content="{{PAGE_TITLE}}" />
+    <meta name="twitter:description" content="{{PAGE_DESCRIPTION}}" />
+    <meta name="twitter:image" content="https://ocr.idirak.com/og_image.png" />
+    <meta name="twitter:site" content="@uyghurai" />
+
+    <!-- Canonical URL -->
+    <link rel="canonical" href="{{PAGE_URL}}" />
+    <link rel="alternate" hreflang="ug" href="{{PAGE_URL}}" />
+    <link rel="alternate" hreflang="en" href="{{PAGE_URL}}" />
+    <link rel="alternate" hreflang="x-default" href="{{PAGE_URL}}" />
+
+    <!-- Structured Data: where this page sits on the site -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Uyghur OCR", "item": "https://ocr.idirak.com/" },
+        { "@type": "ListItem", "position": 2, "name": "OCR", "item": "https://ocr.idirak.com/ocr" }
+      ]
+    }
+    </script>
+
+    <!-- Preconnect for performance -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript><nav aria-label="Idirak network"><strong lang="ug" dir="rtl">ئىدراك تورى</strong> <a href="https://www.idirak.com/">Idirak</a> <a href="https://www.idirak.com/projects">Projects</a> <a href="https://lughet.idirak.com/">Lughet</a> <a href="https://ogen.idirak.com/">Ogen</a> <a href="https://elipbe.idirak.com/">Elipbe</a> <a href="https://bilik.idirak.com/">Bilik</a></nav></noscript>
+    <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then((registration) => {
+              console.log('SW registered:', registration.scope);
+            })
+            .catch((error) => {
+              console.log('SW registration failed:', error);
+            });
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { usePathname, routeFor, navigate, ROUTES } from './routing/router';
+import { useDocumentMeta } from './routing/documentMeta';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import ShortcutsModal from './components/layout/ShortcutsModal';
@@ -35,6 +36,7 @@ function initialDarkMode() {
 function App() {
   const route = routeFor(usePathname());
   const isHome = route === 'home';
+  useDocumentMeta(route);
 
   const [darkMode, setDarkMode] = useState(initialDarkMode);
   const toggleTheme = () => {

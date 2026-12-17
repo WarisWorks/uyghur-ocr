@@ -2,7 +2,9 @@
   "name": "Uyghur OCR - رەسىمدىن تېكىست ئېلىش",
   "short_name": "Uyghur OCR",
   "description": "Extract text from images using OCR technology. Supports Uyghur, Arabic, English, Russian, and Turkish.",
-  "start_url": "/",
+  "id": "/",
+  "start_url": "/ocr",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#6366f1",
@@ -57,7 +59,7 @@
       "name": "New OCR",
       "short_name": "OCR",
       "description": "Start a new OCR session",
-      "url": "/",
+      "url": "/ocr",
       "icons": [
         {
           "src": "/icons/icon-192x192.png",

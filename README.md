@@ -78,6 +78,8 @@ Configuration is optional and described in [.env.example](.env.example):
 
 | Path | Contents |
 |---|---|
+| `src/pages/` | The two pages: the landing page (`/`) and the OCR tool (`/ocr`, loaded on demand so the landing page stays light) |
+| `src/content/landing.js` | All landing-page text (Uyghur and English) and each page's search title and description |
 | `src/preprocess/` | Image analysis, deskewing and binarisation, run off the main thread |
 | `src/ocr/` | Tesseract engine wrapper, layout and structure detection, skipped-line recovery |
 | `src/correction/` | The app's spell-checking setup: the engine (tokeniser, lexicon, morphology, OCR-confusion model, suggestion ranking) is the published [`@uyghurcommunity/spell`](https://github.com/UyghurCommunity/uyghur-spell) package, plus the personal dictionary and the opt-in correction recorder |

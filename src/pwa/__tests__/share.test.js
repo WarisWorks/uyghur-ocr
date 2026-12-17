@@ -62,7 +62,7 @@ describe('share target wiring', () => {
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end() { this.ended = true; } };
     handler({ method: 'POST' }, res);
     expect(res.statusCode).toBe(303);
-    expect(res.headers.Location).toBe('/?shared=0');
+    expect(res.headers.Location).toBe('/ocr?shared=0');
     expect(res.ended).toBe(true);
   });
 });
