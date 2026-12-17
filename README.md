@@ -21,8 +21,9 @@ Free, open-source OCR for printed Uyghur in Arabic script. It turns photos, scan
 - **Spelling check with [Imla](https://imla.idirak.com).** After recognition, press *Check spelling with Imla* to check the Uyghur words of the page, or of every page of a PDF, against Imla's 441,000-word spelling dictionary and its list of common misspellings (data from [UyghurEdit++](https://github.com/gheyret/UyghurEditPP)).
   - Misspelled words are grouped, with the pages they are on; one click replaces every occurrence, and Undo still works.
   - After a check, the page image and the results sit side by side for comparison (stacked on narrow screens; a *Stacked* / *Side by side* button switches). Clicking a page number shows that page's image.
-  - In that layout an *Original file* / *Extracted text* switch shows, in place of the image, the page's extracted text with the flagged words underlined. Pointing at a word in the list highlights it in the text; clicking it in the text finds it in the list.
-  - Only the distinct words are sent to imla.idirak.com, and only when you press the button. The image never leaves the device.
+  - In that layout an *Original file* / *Extracted text* switch shows, in place of the image, the page's extracted text as a live editor, with the flagged words highlighted and the same Edit bar (Undo, Redo, Restore) as the editor below. Clicking a word in the list selects it in the text, ready to type the correction; pointing at a word in the list highlights it, and putting the caret in a flagged word finds it in the list.
+  - While you correct words there, the words you changed are checked with Imla after a short pause, so a correction loses its mark only if Imla accepts it.
+  - Only the distinct words are sent to imla.idirak.com: when you press the button, and afterwards the words you correct in the side-by-side editor. The image never leaves the device.
 - **Personal dictionary.** Words you confirm are remembered, so corrections improve as you use it.
 - **Word-level editor.** Fix the text directly on the page image, box by box.
 - **Format for reading.** A separate reading copy of the page: *Auto*, *Article / Story* or *Poem*.

@@ -7,6 +7,10 @@ import {
 } from '../imla/client';
 import { userDictionary } from '../correction';
 
+/** Live re-check: wait this long after typing stops, and only for small edits. */
+const LIVE_CHECK_DELAY_MS = 900;
+const MAX_LIVE_WORDS = 64;
+
 /** How many distinct misspelled words to list before "Show more". */
 const PAGE_SIZE = 40;
 
@@ -40,7 +44,7 @@ function useDictionaryVersion() {
  * Results are kept per word, so after a fix the list updates at once without
  * asking Imla again; words added by later edits are counted as unchecked.
  */
-export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
+export function useImlaSpellCheck({ pages, activePage, onApplyToPage, liveCheck = false }) {
   const isMultiPage = pages.length > 1;
   const [scope, setScope] = useState('all');
   const [results, setResults] = useState(null);
@@ -167,6 +171,37 @@ export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
    */
   const [focus, setFocus] = useState(null);
 
+  // Live re-check. Once the user has run a check, and while they correct words
+  // in the side-by-side editor (`liveCheck`), the words of the page on screen
+  // that Imla has not seen yet are checked after a pause in typing. Without it
+  // a corrected word would simply lose its mark, right or wrong. Larger
+  // changes (a whole new page) still wait for the button.
+  useEffect(() => {
+    if (!liveCheck || !results || status === 'checking') return undefined;
+    const missing = uniqueWords([pages[activePage]?.text ?? '']).filter((word) => !results.has(word));
+    if (missing.length === 0 || missing.length > MAX_LIVE_WORDS) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      checkWords(missing, { signal: controller.signal })
+        .then((checked) => {
+          if (controller.signal.aborted) return;
+          setResults((previous) => {
+            const merged = new Map(previous ?? []);
+            for (const [word, result] of checked) merged.set(word, result);
+            return merged;
+          });
+        })
+        .catch(() => {
+          // Offline or Imla unavailable: the words stay unchecked, and the
+          // panel keeps offering "check again".
+        });
+    }, LIVE_CHECK_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [liveCheck, results, status, pages, activePage]);
+
   const hasText = pageIndexes.some((i) => (pages[i]?.text ?? '').trim());
   const checking = status === 'checking';
   const stale = Boolean(summary && (summary.unchecked > 0 || checkedScope !== effectiveScope));
@@ -188,7 +223,7 @@ export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
  * given, shows a button that switches between the two layouts.
  */
 export default function ImlaSpellPanel({
-  check, pages, activePage, darkMode, disabled = false, onGoToPage, sideBySide = false, onToggleLayout,
+  check, pages, activePage, darkMode, disabled = false, onGoToPage, sideBySide = false, onToggleLayout, onPickWord,
 }) {
   const {
     isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
@@ -365,14 +400,30 @@ export default function ImlaSpellPanel({
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="min-w-0 space-y-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          dir="rtl"
-                          lang="ug"
-                          className={`text-lg leading-tight ${darkMode ? 'text-red-300' : 'text-red-600'} underline decoration-wavy decoration-red-400 underline-offset-4`}
-                          style={{ fontFamily: "'ALKATIP Gezit', 'Noto Naskh Arabic', serif" }}
-                        >
-                          {group.original}
-                        </span>
+                        {/* With the side editor open, the word selects itself
+                            there, ready to type the correction over it. */}
+                        {(() => {
+                          const wordClass = `text-lg leading-tight ${darkMode ? 'text-red-300' : 'text-red-600'} underline decoration-wavy decoration-red-400 underline-offset-4`;
+                          const wordStyle = { fontFamily: "'ALKATIP Gezit', 'Noto Naskh Arabic', serif" };
+                          return onPickWord ? (
+                            <button
+                              type="button"
+                              dir="rtl"
+                              lang="ug"
+                              onClick={() => onPickWord(group)}
+                              title="Select it in the text, to correct it there"
+                              data-testid="pick-word"
+                              className={`${wordClass} rounded hover:bg-red-500/10 cursor-text`}
+                              style={wordStyle}
+                            >
+                              {group.original}
+                            </button>
+                          ) : (
+                            <span dir="rtl" lang="ug" className={wordClass} style={wordStyle}>
+                              {group.original}
+                            </span>
+                          );
+                        })()}
                         <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded ${darkMode ? 'bg-white/10 text-gray-300' : 'bg-slate-100 text-slate-600'}`}>
                           {SOURCE_LABELS[group.source] ?? 'Not in dictionary'}
                         </span>
@@ -405,6 +456,7 @@ export default function ImlaSpellPanel({
                               type="button"
                               key={suggestion.word}
                               onClick={() => fixWord(group, suggestion.word)}
+                              data-testid="suggestion"
                               title={group.count > 1 ? `Replace all ${group.count} occurrences` : 'Replace'}
                               lang="ug"
                               className={`px-2.5 py-1 rounded-lg border text-base transition-colors ${chipClass}`}

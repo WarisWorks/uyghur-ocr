@@ -267,13 +267,24 @@ function App() {
 
   // Imla spelling check. Its state lives here, not in the panel, so the panel
   // keeps its results when it moves into the side-by-side comparison layout.
-  const imlaCheck = useImlaSpellCheck({ pages, activePage, onApplyToPage: setPageText });
   /** Show the Imla results next to the page image once there are any. */
   const [preferSideBySide, setPreferSideBySide] = useState(true);
-  const compareLayout = hasDocument && imlaCheck.hasResults && preferSideBySide;
   /** In that layout, what the file side shows: the original file or the extracted text. */
   const [compareView, setCompareView] = useState('original');
+  const imlaCheck = useImlaSpellCheck({
+    pages,
+    activePage,
+    onApplyToPage: setPageText,
+    // Words corrected in the side-by-side editor are re-checked as you go.
+    liveCheck: preferSideBySide && compareView === 'text',
+  });
+  const compareLayout = hasDocument && imlaCheck.hasResults && preferSideBySide;
   const showExtractedText = compareLayout && compareView === 'text';
+  /** A misspelled word clicked in the list: select it in the side editor. */
+  const pickWord = useCallback((group) => {
+    if (!group.pages.includes(activePage)) setActivePage(group.pages[0]);
+    imlaCheck.setFocus({ word: group.normalized, from: 'pick', n: Date.now() });
+  }, [activePage, imlaCheck]);
 
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
@@ -1502,23 +1513,86 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    {showExtractedText && imlaCheck.activePageIssues.length > 0 && (
-                      <span dir="ltr" className={`text-xs ${textMutedClass}`}>
-                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click one to find it in the list
-                      </span>
-                    )}
                   </div>
                 )}
 
                 {showExtractedText ? (
-                  <ExtractedTextView
-                    text={text}
-                    issues={imlaCheck.activePageIssues}
-                    focus={imlaCheck.focus}
-                    onFocus={(word) => imlaCheck.setFocus({ word, from: 'text' })}
-                    darkMode={darkMode}
-                    emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
-                  />
+                  <div className="space-y-3">
+                    {/* The edit bar of the editor below, compact: the same
+                        page text, the same Undo history. */}
+                    <div className={`rounded-2xl border px-4 py-3 ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        <div className={`flex items-center gap-2.5 ${textClass}`}>
+                          <span className="w-8 h-8 rounded-xl bg-indigo-500/15 flex items-center justify-center shrink-0">
+                            <PencilLine className="w-4 h-4 text-indigo-400" />
+                          </span>
+                          <span className="flex flex-col leading-tight">
+                            <span className="uyghur-text text-sm font-semibold">{EDIT_LABELS_UG.edit}</span>
+                            <span className={`text-[11px] ${textMutedClass}`}>
+                              <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span> · Edit
+                            </span>
+                          </span>
+                          {isEdited && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-500/15 text-amber-400">
+                              <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => stepEdit(-1)}
+                            disabled={!canUndo(pageHistory)}
+                            className={`p-2 rounded-lg border disabled:opacity-40 disabled:cursor-not-allowed ${iconButtonClass} ${darkMode ? 'border-white/10' : 'border-slate-200'}`}
+                            title="Undo the last change"
+                            aria-label="Undo"
+                          >
+                            <Undo className="w-4 h-4 rtl:-scale-x-100" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => stepEdit(1)}
+                            disabled={!canRedo(pageHistory)}
+                            className={`p-2 rounded-lg border disabled:opacity-40 disabled:cursor-not-allowed ${iconButtonClass} ${darkMode ? 'border-white/10' : 'border-slate-200'}`}
+                            title="Redo"
+                            aria-label="Redo"
+                          >
+                            <Redo className="w-4 h-4 rtl:-scale-x-100" />
+                          </button>
+                          {isEdited && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
+                                  setText(ocrResult.text, 'restore');
+                                }
+                              }}
+                              className={`p-2 rounded-lg border ${iconButtonClass} ${darkMode ? 'border-white/10' : 'border-slate-200'}`}
+                              title="Restore the text as it was recognised"
+                              aria-label="Restore"
+                            >
+                              <Undo2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p dir="ltr" className={`mt-2 text-[11px] ${textMutedClass}`}>
+                        {imlaCheck.activePageIssues.length > 0
+                          ? `${imlaCheck.activePageIssues.length} flagged on ${isMultiPage ? `page ${activePage + 1}` : 'this page'}. `
+                          : 'Nothing flagged on this page. '}
+                        Click a red word in the list to select it here, then type the correction. Corrected words are re-checked with Imla as you type.
+                      </p>
+                    </div>
+                    <ExtractedTextView
+                      text={text}
+                      onChange={(value) => setText(value, 'typing')}
+                      issues={imlaCheck.activePageIssues}
+                      focus={imlaCheck.focus}
+                      onFocus={(word) => imlaCheck.setFocus({ word, from: 'text' })}
+                      darkMode={darkMode}
+                      placeholder={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                    />
+                  </div>
                 ) : (
                   <>
                 {/* Image Preview */}
@@ -1674,6 +1748,7 @@ function App() {
                 onGoToPage={setActivePage}
                 sideBySide
                 onToggleLayout={() => setPreferSideBySide(false)}
+                onPickWord={showExtractedText ? pickWord : undefined}
               />
             </div>
           )}
