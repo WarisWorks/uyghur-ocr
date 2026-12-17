@@ -27,6 +27,7 @@ import {
 } from './storage/history';
 import FileUpload from './components/FileUpload';
 import CorrectionPanel from './components/CorrectionPanel';
+import ImlaSpellPanel from './components/ImlaSpellPanel';
 import { ReadingFormatControl, ReadingPreview } from './components/ReadingFormat';
 import Guide from './components/Guide';
 import { formatForReading } from './reading/format';
@@ -248,6 +249,19 @@ function App() {
     setEditHistory((prev) => ({ ...prev, [page.id]: recordEdit(prev[page.id], before, { kind }) }));
     patchPage(activePage, { text: value, ...extra });
   }, [page, activePage, patchPage]);
+
+  /**
+   * Change any page's text (not only the one on screen), with an Undo step on
+   * that page. Used by the Imla spelling check, which can fix a word across
+   * every page of a PDF at once.
+   */
+  const setPageText = useCallback((index, value) => {
+    const target = pagesRef.current[index];
+    if (!target || value === target.text) return;
+    const before = { text: target.text ?? '', doc: target.doc ?? null };
+    setEditHistory((prev) => ({ ...prev, [target.id]: recordEdit(prev[target.id], before, { kind: 'check' }) }));
+    patchPage(index, { text: value });
+  }, [patchPage]);
 
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
@@ -1728,6 +1742,19 @@ function App() {
                 darkMode={darkMode}
                 onApply={(value) => setText(value, 'check')}
               />
+
+              {/* Spelling check against Imla's full dictionary. On a button
+                  press only, because it sends the words to imla.idirak.com. */}
+              {pages.some((p) => (p.text ?? '').trim()) && (
+                <ImlaSpellPanel
+                  pages={pages}
+                  activePage={activePage}
+                  darkMode={darkMode}
+                  disabled={isProcessing}
+                  onApplyToPage={setPageText}
+                  onGoToPage={setActivePage}
+                />
+              )}
 
               {/* Format for reading: a separate reading copy of this page. */}
               {text.trim() && (
