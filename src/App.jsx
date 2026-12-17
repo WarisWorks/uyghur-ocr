@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { convertScript, scriptOf } from './utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from './preprocess';
-import { betterResult, needsOriginalFallback } from './ocr/fallback';
+import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from './ocr/fallback';
 import { recognize, terminateWorker, SEGMENTATION_MODES } from './ocr/engine';
 import { allWords } from './ocr/document';
 import {
@@ -20,7 +20,7 @@ import {
 } from './ai';
 import { userDictionary, getLexicon } from './correction';
 import { openPdf, isPdfFile } from './pdf/render';
-import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob } from './export';
+import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob, joinPagesForText } from './export';
 import { directionFor } from './ocr/layout';
 import {
   loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
@@ -42,6 +42,7 @@ import { consumeShareParam, takeSharedFiles } from './pwa/share';
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
+
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
   ? crypto.randomUUID()
@@ -74,6 +75,8 @@ function makePage(fields) {
     render: null,
     thumb: null,
     text: '',
+    // 'ok' | 'empty' (read, but almost no text) | 'failed' (an error), once read.
+    outcome: null,
     ocrResult: null,
     preprocessInfo: null,
     confidence: null,
@@ -95,6 +98,23 @@ const EDIT_LABELS_UG = {
   undo: 'ئەمەلدىن قالدۇرۇش',
   redo: 'قايتا ئىشلىتىش',
 };
+
+/** "1–7, 9, 12" from a sorted list of page numbers. */
+function pageList(numbers) {
+  const out = [];
+  for (let i = 0; i < numbers.length; i++) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+    out.push(j > i ? `${numbers[i]}–${numbers[j]}` : `${numbers[i]}`);
+    i = j;
+  }
+  return out.join(', ');
+}
+
+/** How a read went, from its text: almost nothing read counts as empty. */
+function pageOutcome(text) {
+  return letterCount(text) < MIN_LETTERS ? 'empty' : 'ok';
+}
 
 /** The guide section named by the URL hash, '' for the guide's top, or null. */
 function guideSectionFromHash() {
@@ -124,6 +144,8 @@ function App() {
   const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  // What the last "read all pages" run left unread, shown until dismissed.
+  const [batchSummary, setBatchSummary] = useState(null);
   // The guide lives at #guide (or #guide-<section>), so it can be linked to
   // and the back button closes it.
   const [guideSection, setGuideSection] = useState(() => guideSectionFromHash());
@@ -674,10 +696,12 @@ function App() {
 
     try {
       const updated = await recognizePage(index, { onProgress: setProgress });
+      patchPage(index, { outcome: pageOutcome(updated?.text) });
       const docPages = pagesRef.current.map((p, i) => (i === index ? updated : p));
       saveToHistory(docPages);
     } catch {
       patchPage(index, {
+        outcome: 'failed',
         text: 'خاتالىق يۈز بەردى. رەسىمنى كىچىكلىتىپ قايتا سىناڭ.\nError occurred. Try with a smaller image.',
       });
     } finally {
@@ -695,6 +719,9 @@ function App() {
     setShowBoxEditor(false);
 
     const total = pagesRef.current.length;
+    const empty = [];
+    const failed = [];
+    setBatchSummary(null);
     try {
       for (let index = 0; index < total; index++) {
         setBatch({ current: index + 1, total, index });
@@ -703,10 +730,16 @@ function App() {
         const target = pagesRef.current[index];
         if (!target?.image && !target?.render) continue;
         try {
-          await recognizePage(index, { onProgress: setProgress });
+          const updated = await recognizePage(index, { onProgress: setProgress });
+          const outcome = pageOutcome(updated?.text);
+          if (outcome === 'empty') empty.push(index + 1);
+          patchPage(index, { outcome });
         } catch (err) {
-          // One unreadable page must not stop the rest of the book.
+          // One unreadable page must not stop the rest of the book, but it
+          // must not pass for a finished page either.
           console.error(`Page ${index + 1} failed:`, err);
+          failed.push(index + 1);
+          patchPage(index, { outcome: 'failed' });
         }
         // Rendered PDF pages are large; drop the ones off screen once read.
         // They re-render on demand, and the processed copy stays for export.
@@ -714,6 +747,7 @@ function App() {
         if (current?.render && index !== activePage) patchPage(index, { image: null });
       }
       saveToHistory(pagesRef.current);
+      setBatchSummary({ total, empty, failed });
     } finally {
       setIsProcessing(false);
       setProgress(0);
@@ -820,9 +854,7 @@ function App() {
 
   // Download every page's text as one file.
   const downloadText = () => {
-    const all = pages.length > 1
-      ? pages.map((p) => p.text).join(PAGE_BREAK)
-      : text;
+    const all = pages.length > 1 ? joinPagesForText(pages.map((p) => p.text)) : text;
     downloadBlob(all, `${baseName}.txt`, 'text/plain;charset=utf-8');
   };
 
@@ -852,7 +884,20 @@ function App() {
     }));
 
   const downloadSearchablePdf = async () => {
-    const prepared = exportPages();
+    // Every page, so the PDF's page numbers are the source's: a page that gave
+    // no text goes in as its image alone.
+    const prepared = [];
+    for (let index = 0; index < pagesRef.current.length; index++) {
+      const p = pagesRef.current[index];
+      const image = p.preprocessInfo?.dataUrl ?? p.image ?? await ensurePageImage(index).catch(() => null);
+      if (!image) continue;
+      prepared.push({
+        image,
+        text: p.text ?? '',
+        result: p.preprocessInfo && p.text?.trim() ? p.ocrResult : null,
+        doc: p.text?.trim() ? p.doc : null,
+      });
+    }
     if (!prepared.length) return;
     await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
   };
@@ -1354,6 +1399,41 @@ function App() {
                   darkMode={darkMode}
                   processingIndex={batch ? batch.index : (isProcessing ? activePage : null)}
                 />
+
+                {/* After reading every page: say plainly which gave no text. */}
+                {batchSummary && (batchSummary.empty.length > 0 || batchSummary.failed.length > 0) && (
+                  <div
+                    role="alert"
+                    data-testid="batch-summary"
+                    className={`rounded-xl border px-4 py-3 flex items-start gap-3 ${
+                      darkMode ? 'bg-amber-500/10 border-amber-500/30 text-amber-100' : 'bg-amber-50 border-amber-300 text-amber-900'
+                    }`}
+                  >
+                    <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-amber-500" />
+                    <div className="flex-1 text-sm space-y-1">
+                      <p className="uyghur-text font-semibold">
+                        {batchSummary.empty.length + batchSummary.failed.length} بەتتىن تېكىست چىقمىدى
+                      </p>
+                      <p>
+                        {batchSummary.empty.length + batchSummary.failed.length} of {batchSummary.total} pages gave no text
+                        {batchSummary.empty.length > 0 && <> · empty: {pageList(batchSummary.empty)}</>}
+                        {batchSummary.failed.length > 0 && <> · failed: {pageList(batchSummary.failed)}</>}
+                      </p>
+                      <p className="text-xs opacity-80">
+                        Check that those pages show the scan above. If a page looks blank or the photo is faint, try the
+                        Photo or Scan cleanup, or read it with AI. They stay in the searchable PDF as images.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBatchSummary(null)}
+                      className="p-1.5 rounded-lg hover:bg-black/10"
+                      aria-label="Dismiss"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
 
                 {/* Image Preview */}
                 <div className="relative overflow-hidden rounded-2xl">

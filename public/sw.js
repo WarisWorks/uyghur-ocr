@@ -94,7 +94,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (sameOrigin && url.pathname.startsWith('/tesseract/')) {
+  // pdf.js's image decoders and fonts: the path carries the pdf.js version,
+  // so a cached file is never served to a different pdf.js.
+  if (sameOrigin && (url.pathname.startsWith('/tesseract/') || url.pathname.startsWith('/pdfjs/'))) {
     event.respondWith(cacheFirst(request, ENGINE_CACHE));
     return;
   }

@@ -18,7 +18,8 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
 
   if (pages.length < 2) return null;
 
-  const done = pages.filter((p) => p.text).length;
+  const done = pages.filter((p) => p.text && p.outcome !== 'empty' && p.outcome !== 'failed').length;
+  const unread = pages.filter((p) => p.outcome === 'empty' || p.outcome === 'failed').length;
 
   return (
     <div className="space-y-2">
@@ -28,14 +29,19 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
           <span className="uyghur-text">{pages.length} بەت</span>
           <span className="opacity-60">· {pages.length} pages</span>
         </span>
-        <span>{done}/{pages.length} done</span>
+        <span>
+          {done}/{pages.length} done
+          {unread > 0 && <span className="text-amber-400"> · {unread} with no text</span>}
+        </span>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Pages">
         {pages.map((page, index) => {
           const active = index === activeIndex;
           const status = processingIndex === index
             ? 'processing'
-            : page.text ? 'done' : 'pending';
+            : page.outcome === 'failed' ? 'failed'
+              : page.outcome === 'empty' ? 'empty'
+                : page.text ? 'done' : 'pending';
           return (
             <button
               key={page.id}
@@ -44,7 +50,9 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
               role="tab"
               aria-selected={active}
               onClick={() => onSelect(index)}
-              title={page.name}
+              title={status === 'failed' ? `${page.name} — could not be read`
+                : status === 'empty' ? `${page.name} — no text found` : page.name}
+              data-status={status}
               className={`relative shrink-0 w-14 h-[4.5rem] rounded-lg overflow-hidden border-2 transition-all ${
                 active
                   ? 'border-indigo-500 shadow-lg shadow-indigo-500/25'
@@ -64,7 +72,9 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
               {status !== 'pending' && (
                 <span
                   className={`absolute top-1 left-1 w-2 h-2 rounded-full ${
-                    status === 'processing' ? 'bg-indigo-400 animate-pulse' : 'bg-green-500'
+                    status === 'processing' ? 'bg-indigo-400 animate-pulse'
+                      : status === 'failed' ? 'bg-red-500'
+                        : status === 'empty' ? 'bg-amber-400' : 'bg-green-500'
                   }`}
                 />
               )}

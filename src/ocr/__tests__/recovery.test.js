@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   completeLeadingNumber, findMissedRegions, findSkippedLines, inkBands, mergeRecovered, numberedLines,
-  otsuThreshold, recoverMissedLines, trimLineEdges, isBetterReread, findMergedLines,
+  otsuThreshold, recoverMissedLines, trimLineEdges, isBetterReread, findMergedLines, textSimilarity,
 } from '../recovery';
 
 const line = (y0, text = 'سۆز', { x0 = 100, x1 = 1200, h = 30, confidence = 90 } = {}) => ({
@@ -331,5 +331,30 @@ describe('recoverMissedLines, weak lines', () => {
     };
     const result = await recoverMissedLines(worker, 'img', data, { restorePsm: 3 });
     expect(result.text).toBe('شىگە بارا\n');
+  });
+});
+
+describe('duplicate guard', () => {
+  it('measures how much two texts share', () => {
+    expect(textSimilarity('ھاياتىنىڭ بىر پۈتۈن', 'ھاياتىنىڭ بىر پۈتۈن')).toBe(1);
+    expect(textSimilarity('ھاياتىنىڭ بىر پۈتۈن', 'قانائەتچانلىق')).toBeLessThan(0.3);
+  });
+
+  it('drops a recovered line that repeats the line beside it', () => {
+    const kept = line(100, 'ھاياتىنىڭ بىر پۈتۈن باسقۇچلىرىدىكى تەقدىر');
+    const data = { text: '', blocks: [block([kept, line(160, 'كېيىنكى قۇر')])] };
+    const copy = line(130, 'ھاياتىنىڭ بىر پۇتۇن باسقۈچلىرىدىكى', { confidence: 80 });
+    expect(mergeRecovered(data, [{ blockIndex: 0, lines: [copy] }])).toBe(data);
+    const fresh = line(130, 'يېڭى بىر قۇر بۇ يەردە', { confidence: 80 });
+    expect(mergeRecovered(data, [{ blockIndex: 0, lines: [fresh] }]).recoveredLines).toBe(1);
+  });
+});
+
+describe('joinPagesForText', () => {
+  it('marks every page, empty ones too, so pages can be found in the file', async () => {
+    const { joinPagesForText } = await import('../../export/index');
+    expect(joinPagesForText(['بىرىنچى', '', 'ئۈچىنچى\n'])).toBe(
+      '--- بەت 1 / Page 1 ---\nبىرىنچى\n\n--- بەت 2 / Page 2 ---\n\n\n--- بەت 3 / Page 3 ---\nئۈچىنچى\n',
+    );
   });
 });

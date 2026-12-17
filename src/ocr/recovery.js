@@ -113,6 +113,40 @@ function pageText(blocks) {
   return `${text}\n`;
 }
 
+/** Character-pair (Dice) similarity of two texts, ignoring spaces: 0..1. */
+export function textSimilarity(a, b) {
+  const pairs = (t) => {
+    const s = String(t ?? '').replace(/\s+/g, '');
+    const out = new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const pair = s.slice(i, i + 2);
+      out.set(pair, (out.get(pair) ?? 0) + 1);
+    }
+    return out;
+  };
+  const pa = pairs(a);
+  const pb = pairs(b);
+  let total = 0;
+  let shared = 0;
+  for (const n of pa.values()) total += n;
+  for (const n of pb.values()) total += n;
+  for (const [pair, n] of pa) shared += Math.min(n, pb.get(pair) ?? 0);
+  return total ? (2 * shared) / total : 0;
+}
+
+/**
+ * Whether a re-read line mostly repeats a line next to it: a strip that
+ * caught part of a neighbour reads that neighbour again, and the page would
+ * then carry the same words twice.
+ */
+export function repeatsNeighbour(line, others) {
+  const height = line.bbox.y1 - line.bbox.y0;
+  const middle = (line.bbox.y0 + line.bbox.y1) / 2;
+  return others.some((o) => o !== line && o.bbox
+    && Math.abs((o.bbox.y0 + o.bbox.y1) / 2 - middle) < height * 1.5
+    && textSimilarity(line.text, o.text) >= 0.5);
+}
+
 const overlapRatio = (a, b) => {
   const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
   const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
@@ -141,6 +175,7 @@ export function mergeRecovered(data, recovered) {
       if (!trusted && (line.confidence ?? 0) < MIN_RECOVERED_CONFIDENCE) continue;
       // A line Tesseract already returned, seen again through a loose strip.
       if (existing.some((l) => overlapRatio(line.bbox, l.bbox) > 0.5)) continue;
+      if (repeatsNeighbour(line, existing)) continue;
       if (!additions.has(blockIndex)) additions.set(blockIndex, []);
       additions.get(blockIndex).push(line);
     }
@@ -573,7 +608,10 @@ export async function recoverMissedLines(worker, image, data, { restorePsm, pixe
           if (!part) break;
           parts.push(part);
         }
-        if (parts.length === rows.length) replacements.set(line, parts);
+        const others = (data.blocks ?? []).flatMap(blockLines).filter((l) => l !== line);
+        if (parts.length === rows.length && !parts.some((part) => repeatsNeighbour(part, others))) {
+          replacements.set(line, parts);
+        }
       }
     }
 

@@ -12,8 +12,6 @@
  * when it is about to be recognised or shown.
  */
 
-import { pdfjsWasmUrl } from './assets.js';
-
 /** Target longest edge for OCR renders — about 250 DPI for A4. */
 const OCR_LONGEST_EDGE = 2800;
 
@@ -43,6 +41,25 @@ async function loadPdfjs() {
   return pdfjsPromise;
 }
 
+/**
+ * Where pdf.js finds its run-time data, served by scripts/pdfjs-assets.mjs.
+ * Without `wasmUrl` pdf.js cannot decode JPEG 2000 or JBIG2 images and
+ * renders those pages white, with no error: every page of a book saved from
+ * macOS Preview came out blank.
+ *
+ * @param {string} version  pdf.js's own version, which names the folder
+ */
+export function assetUrls(version, base = import.meta.env?.BASE_URL ?? '/') {
+  const root = `${base.endsWith('/') ? base : `${base}/`}pdfjs/${version}/`;
+  return {
+    wasmUrl: `${root}wasm/`,
+    cMapUrl: `${root}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${root}standard_fonts/`,
+    iccUrl: `${root}iccs/`,
+  };
+}
+
 /** @param {File | Blob | {name?: string, type?: string}} file */
 export function isPdfFile(file) {
   return file?.type === 'application/pdf' || /\.pdf$/i.test(file?.name ?? '');
@@ -65,9 +82,7 @@ export function isPdfFile(file) {
 export async function openPdf(file) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await file.arrayBuffer());
-  // Without wasmUrl pdf.js cannot load its JPEG 2000 / JBIG2 / ICC decoders,
-  // and pages built from such images render blank (see ./assets.js).
-  const task = pdfjs.getDocument({ data, wasmUrl: pdfjsWasmUrl(pdfjs.version, import.meta.env.BASE_URL) });
+  const task = pdfjs.getDocument({ data, ...assetUrls(pdfjs.version) });
   const doc = await task.promise;
 
   if (doc.numPages > MAX_PDF_PAGES) {
