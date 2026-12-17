@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  SpellCheck, Loader2, RefreshCw, X, BookPlus, EyeOff, ExternalLink, AlertTriangle, CheckCircle2,
+  SpellCheck, Loader2, RefreshCw, X, BookPlus, EyeOff, ExternalLink, AlertTriangle, CheckCircle2, Columns2, Rows2,
 } from 'lucide-react';
 import {
   checkWords, findIssues, lookupForm, replaceAll, uniqueWords, IMLA_SITE_URL, ImlaError,
@@ -26,12 +26,13 @@ function useDictionaryVersion() {
 }
 
 /**
- * "Check spelling with Imla": checks the Uyghur words of the recognised text
- * against Imla's spelling dictionary (imla.idirak.com), on a button press.
+ * State and actions of the "Check spelling with Imla" check: checks the
+ * Uyghur words of the recognised text against Imla's spelling dictionary
+ * (imla.idirak.com), on a button press.
  *
- * It sits beside the local Text check panel rather than replacing it: that one
- * is instant and private, this one knows ~441k words and Imla's table of
- * common misspellings, but needs the network.
+ * It lives in a hook, in App, rather than in the panel, so the panel can move
+ * between the stacked layout and the side-by-side comparison layout without
+ * losing its results.
  *
  * For a multi-page PDF it can check the page on screen or every page. Results
  * are grouped by word; a suggestion replaces every occurrence of that word in
@@ -39,9 +40,7 @@ function useDictionaryVersion() {
  * Results are kept per word, so after a fix the list updates at once without
  * asking Imla again; words added by later edits are counted as unchecked.
  */
-export default function ImlaSpellPanel({
-  pages, activePage, darkMode, disabled = false, onApplyToPage, onGoToPage,
-}) {
+export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
   const isMultiPage = pages.length > 1;
   const [scope, setScope] = useState('all');
   const [results, setResults] = useState(null);
@@ -153,6 +152,34 @@ export default function ImlaSpellPanel({
   const ignoreWord = (group) => setIgnored((previous) => new Set(previous).add(group.normalized));
   const learnWord = (group) => userDictionary.learn(group.normalized);
 
+  const hasText = pageIndexes.some((i) => (pages[i]?.text ?? '').trim());
+  const checking = status === 'checking';
+  const stale = Boolean(summary && (summary.unchecked > 0 || checkedScope !== effectiveScope));
+
+  return {
+    isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
+    summary, hasText, checking, stale, hasResults: summary !== null,
+    runCheck, cancel, fixWord, ignoreWord, learnWord,
+  };
+}
+
+/**
+ * The panel for `useImlaSpellCheck`. It sits beside the local Text check panel
+ * rather than replacing it: that one is instant and private, this one knows
+ * ~441k words and Imla's table of common misspellings, but needs the network.
+ *
+ * `sideBySide` is the comparison layout, next to the page image: the panel
+ * then fills its column and scrolls its list on its own. `onToggleLayout`, when
+ * given, shows a button that switches between the two layouts.
+ */
+export default function ImlaSpellPanel({
+  check, pages, activePage, darkMode, disabled = false, onGoToPage, sideBySide = false, onToggleLayout,
+}) {
+  const {
+    isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
+    summary, hasText, hasResults, checking, stale, runCheck, cancel, fixWord, ignoreWord, learnWord,
+  } = check;
+
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
   const cardClass = darkMode ? 'bg-white/5' : 'bg-white border border-slate-200';
@@ -165,14 +192,13 @@ export default function ImlaSpellPanel({
       : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
   }`;
 
-  const hasText = pageIndexes.some((i) => (pages[i]?.text ?? '').trim());
-  const checking = status === 'checking';
-  const stale = summary && (summary.unchecked > 0 || checkedScope !== effectiveScope);
-
   return (
     <div
-      className={`mb-4 rounded-xl border ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'}`}
+      className={`rounded-xl border ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'} ${
+        sideBySide ? 'flex flex-col lg:max-h-[calc(100vh-2rem)]' : 'mb-4'
+      }`}
       data-testid="imla-panel"
+      data-layout={sideBySide ? 'side-by-side' : 'stacked'}
     >
       <div className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
@@ -191,6 +217,17 @@ export default function ImlaSpellPanel({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {onToggleLayout && (
+            <button
+              type="button"
+              onClick={onToggleLayout}
+              title={sideBySide ? 'Show the results under the page again' : 'Show the results next to the page image, to compare'}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 ${chipClass}`}
+            >
+              {sideBySide ? <Rows2 className="w-3.5 h-3.5" /> : <Columns2 className="w-3.5 h-3.5" />}
+              {sideBySide ? 'Stacked' : 'Side by side'}
+            </button>
+          )}
           {isMultiPage && (
             <div
               className={`flex items-center gap-0.5 rounded-lg p-0.5 ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
@@ -220,9 +257,9 @@ export default function ImlaSpellPanel({
               disabled={disabled || !hasText}
               className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {results ? <RefreshCw className="w-3.5 h-3.5" /> : <SpellCheck className="w-3.5 h-3.5" />}
-              <span lang="ug">{results ? 'قايتا تەكشۈرۈش' : 'ئىملا تەكشۈرۈش'}</span>
-              <span>{results ? 'Check again' : 'Check spelling with Imla'}</span>
+              {hasResults ? <RefreshCw className="w-3.5 h-3.5" /> : <SpellCheck className="w-3.5 h-3.5" />}
+              <span lang="ug">{hasResults ? 'قايتا تەكشۈرۈش' : 'ئىملا تەكشۈرۈش'}</span>
+              <span>{hasResults ? 'Check again' : 'Check spelling with Imla'}</span>
             </button>
           )}
         </div>
@@ -258,7 +295,7 @@ export default function ImlaSpellPanel({
       )}
 
       {summary && !checking && (
-        <div className="px-4 pb-4 space-y-3">
+        <div className={`px-4 pb-4 space-y-3 ${sideBySide ? 'flex-1 min-h-0 overflow-y-auto' : ''}`}>
           <div dir="ltr" className={`text-xs flex items-center gap-2 flex-wrap ${mutedClass}`}>
             {summary.list.length === 0 ? (
               <span className="flex items-center gap-1.5 text-emerald-500">
