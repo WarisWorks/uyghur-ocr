@@ -10,6 +10,10 @@ const root = dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   plugins: [react(), pdfjsAssets(), pageMeta(), precacheManifest()],
+  resolve: {
+    // `@/` is the project's src/ folder, as in shadcn/ui: `@/components/ui/…`.
+    alias: { '@': resolve(root, 'src') },
+  },
   build: {
     rollupOptions: {
       // Two pages, each with its own HTML (title, description, canonical

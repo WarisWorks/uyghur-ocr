@@ -4,6 +4,7 @@ import {
   ScanLine, Wand2, Newspaper, Feather, CircleHelp,
 } from 'lucide-react';
 import { nextOverride } from '../reading/format';
+import { FluidDropdown } from '@/components/ui/fluid-dropdown';
 
 /**
  * Uyghur labels for this feature. DRAFT — written for review by a native
@@ -29,45 +30,52 @@ const MODE_HINTS_UG = {
 };
 
 const MODES = [
-  { id: 'original', icon: ScanLine, label: 'Original', hint: 'The OCR text, line for line, exactly as recognised' },
-  { id: 'auto', icon: Wand2, label: 'Auto', hint: 'Uses the line boxes: joins clear prose, keeps verse and anything unclear' },
-  { id: 'prose', icon: Newspaper, label: 'Article / Story', hint: 'Joins wrapped lines into paragraphs; keeps headings, lists and dialogue turns' },
-  { id: 'poem', icon: Feather, label: 'Poem', hint: 'Keeps every verse line and the breaks between stanzas' },
+  { id: 'original', icon: ScanLine, color: '#94a3b8', label: 'Original', short: 'Lines as in the image', hint: 'The OCR text, line for line, exactly as recognised' },
+  { id: 'auto', icon: Wand2, color: '#A06CD5', label: 'Auto', short: 'Chooses for you', hint: 'Uses the line boxes: joins clear prose, keeps verse and anything unclear' },
+  { id: 'prose', icon: Newspaper, color: '#4ECDC4', label: 'Article / Story', short: 'Lines joined into paragraphs', hint: 'Joins wrapped lines into paragraphs; keeps headings, lists and dialogue turns' },
+  { id: 'poem', icon: Feather, color: '#F9C74F', label: 'Poem', short: 'Verse lines kept', hint: 'Keeps every verse line and the breaks between stanzas' },
 ];
 
+/** The modes as dropdown options: Uyghur first, English second. */
+const OPTIONS = MODES.map((m) => ({
+  id: m.id,
+  title: m.hint,
+  icon: m.icon,
+  color: m.color,
+  // "Original" is the text as recognised; the rest are reading formats.
+  dividerAfter: m.id === 'original',
+  label: (
+    <span className="flex flex-wrap items-baseline gap-x-2">
+      <span className="uyghur-text text-base" lang="ug">{READING_LABELS_UG[m.id]}</span>
+      <span className="text-xs opacity-75" lang="en" dir="ltr">{m.label}</span>
+    </span>
+  ),
+  description: (
+    <span className="flex flex-wrap items-baseline gap-x-2">
+      <span className="uyghur-text" lang="ug">{MODE_HINTS_UG[m.id]}</span>
+      <span lang="en" dir="ltr">{m.short}</span>
+    </span>
+  ),
+}));
+
 /**
- * The mode switch, shown next to Text check. A radio group: arrow keys move
- * between modes, as with any radio group, and the active one is the single
- * tab stop.
+ * The mode switch, shown next to Text check: a dropdown (listbox), so the four
+ * modes take one row and the chosen one is plain to see.
  */
 export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHelp }) {
-  const refs = useRef([]);
-  const index = Math.max(0, MODES.findIndex((m) => m.id === mode));
-
-  const onKeyDown = (event) => {
-    // Left and right follow the layout: in a right-to-left page the next
-    // option sits to the left.
-    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
-    const steps = {
-      ArrowDown: 1, ArrowUp: -1, ArrowLeft: rtl ? 1 : -1, ArrowRight: rtl ? -1 : 1,
-    };
-    let next;
-    if (event.key in steps) next = (index + steps[event.key] + MODES.length) % MODES.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = MODES.length - 1;
-    else return;
-    event.preventDefault();
-    onChange(MODES[next].id);
-    refs.current[next]?.focus();
-  };
-
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const active = mode !== 'original';
 
   return (
-    <section className={`mb-4 rounded-2xl border p-4 ${
-      darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
-    }`}>
+    <section
+      data-reading-mode={mode}
+      className={`mb-4 rounded-2xl border p-4 transition-colors ${
+        active
+          ? darkMode ? 'bg-indigo-500/10 border-indigo-500/40' : 'bg-indigo-50 border-indigo-300'
+          : darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
+      }`}
+    >
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         <h3 className={`flex items-center gap-2.5 ${textClass}`} id="reading-format-label">
           <span className="w-9 h-9 rounded-xl bg-indigo-500/15 flex items-center justify-center shrink-0">
@@ -94,45 +102,14 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHe
           </button>
         )}
       </div>
-      <div
-        role="radiogroup"
-        aria-labelledby="reading-format-label"
-        className="grid grid-cols-2 md:grid-cols-4 gap-2.5"
-        onKeyDown={onKeyDown}
-      >
-        {MODES.map((m, i) => {
-          const active = m.id === mode;
-          const Icon = m.icon;
-          return (
-            <button
-              key={m.id}
-              ref={(el) => { refs.current[i] = el; }}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              tabIndex={active ? 0 : -1}
-              onClick={() => onChange(m.id)}
-              title={m.hint}
-              data-reading-mode={m.id}
-              className={`relative min-h-[5.5rem] rounded-xl border-2 px-3 py-3 flex flex-col items-center justify-center gap-1 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 active:scale-[0.98] ${
-                active
-                  ? 'border-indigo-500 bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25'
-                  : darkMode
-                    ? 'border-white/10 bg-white/5 text-gray-200 hover:border-indigo-400/60 hover:bg-white/10'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400 hover:bg-indigo-50'
-              }`}
-            >
-              {active && <CheckCircle className="absolute top-2 end-2 w-4 h-4 text-white" aria-hidden="true" />}
-              <Icon className={`w-6 h-6 ${active ? 'text-white' : 'text-indigo-400'}`} aria-hidden="true" />
-              <span className="uyghur-text text-base font-semibold leading-tight" lang="ug" dir="rtl">{READING_LABELS_UG[m.id]}</span>
-              <span className={`text-xs leading-tight ${active ? 'text-white/85' : mutedClass}`} dir="ltr">{m.label}</span>
-              <span className={`uyghur-text text-[11px] leading-tight ${active ? 'text-white/75' : mutedClass}`} lang="ug" dir="rtl">
-                {MODE_HINTS_UG[m.id]}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <FluidDropdown
+        options={OPTIONS}
+        value={mode}
+        onChange={onChange}
+        labelledBy="reading-format-label"
+        darkMode={darkMode}
+        className="md:max-w-md"
+      />
     </section>
   );
 }
