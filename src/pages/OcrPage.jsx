@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import {
   FileText, Copy, Loader2, X, CheckCircle,
   Languages, History,
@@ -16,7 +16,7 @@ import {
   readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy, scannerCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
-import { motion } from 'motion/react';
+import { useGlide } from '@/components/ui/useGlide';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
@@ -32,7 +32,7 @@ import {
 } from '../ai';
 import { userDictionary, getLexicon } from '../correction';
 import { openPdf, isPdfFile } from '../pdf/render';
-import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob, joinPagesForText } from '../export';
+import { downloadBlob, joinPagesForText } from '../export/bytes';
 import { directionFor } from '../ocr/layout';
 import {
   loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
@@ -40,8 +40,6 @@ import {
 import { listJobs, loadJob, saveJob, removeJob, worthSaving } from '../storage/jobs';
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
-import FindReplacePanel from '../components/FindReplacePanel';
-import BookScanner from '../components/BookScanner';
 import { splitLines, lineAt, linkLines, textLineFor } from '../editing/lineLink';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
@@ -51,7 +49,6 @@ import { readingCopy, editCopy, keepCopy } from '../reading/copy';
 import {
   record as recordEdit, undo as undoStep, redo as redoStep, canUndo, canRedo,
 } from '../editing/history';
-import BoxEditor from '../components/BoxEditor';
 import PageStrip from '../components/PageStrip';
 import ScriptSwitch from '../components/ScriptSwitch';
 import ExportMenu from '../components/ExportMenu';
@@ -62,8 +59,29 @@ import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
 import { cropDataUrl, isWholeImage } from '../utils/cropImage';
 import RegionSelector from '../components/RegionSelector';
 import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
-import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
+
+// Parts needed only after a click (or while reading) load on demand, and are
+// fetched once the page is idle so they still open at once, and offline.
+const loadExports = () => import('../export');
+const loadFind = () => import('../components/FindReplacePanel');
+const loadScanner = () => import('../components/BookScanner');
+const loadBoxEditor = () => import('../components/BoxEditor');
+const loadProcessingStatus = () => import('../components/ProcessingStatus');
+const FindReplacePanel = lazy(loadFind);
+const BookScanner = lazy(loadScanner);
+const BoxEditor = lazy(loadBoxEditor);
+const ProcessingStatus = lazy(loadProcessingStatus);
+function prefetchOnDemandParts() {
+  const idle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1500));
+  idle(() => {
+    loadProcessingStatus();
+    loadScanner();
+    loadFind();
+    loadBoxEditor();
+    loadExports();
+  });
+}
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
@@ -349,6 +367,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // The view on screen: Flagged falls back to the text once nothing is
   // flagged (the chosen tab is kept, so it returns with new marks).
   const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
+  /** The text-language buttons, with a pill that glides to the chosen one. */
+  const languageGroupRef = useRef(null);
+  const languagePillRef = useRef(null);
+  useGlide(languageGroupRef, languagePillRef, `[data-text-lang="${language}"]`);
+
   /** Changes when Ctrl+F asks the Find panel for its search box. */
   const [findFocus, setFindFocus] = useState(0);
   const pageTexts = useMemo(() => pages.map((p) => p.text ?? ''), [pages]);
@@ -508,6 +531,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     { code: 'rus', name: 'رۇسچە', nameEn: 'Russian' },
     { code: 'tur', name: 'تۈركچە', nameEn: 'Turkish' },
   ];
+
+  useEffect(() => { prefetchOnDemandParts(); }, []);
 
   // Load history (migrating the old localStorage copy on first run).
   useEffect(() => {
@@ -1215,6 +1240,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       });
     }
     if (!prepared.length) return;
+    const { exportSearchablePdf } = await loadExports();
     await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
   };
 
@@ -1223,20 +1249,23 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     .filter((p) => p.text?.trim())
     .map((p) => ({ text: p.text, result: p.preprocessInfo ? p.ocrResult : null, doc: p.doc }));
 
-  const downloadDocx = () => {
+  const downloadDocx = async () => {
     const prepared = structuredPages();
     if (!prepared.length) return;
+    const { exportDocx } = await loadExports();
     exportDocx(prepared, { filename: `${baseName}.docx`, title: baseName, direction: directionFor(language) });
   };
 
-  const downloadMarkdown = () => {
+  const downloadMarkdown = async () => {
     const prepared = structuredPages();
     if (!prepared.length) return;
+    const { exportMarkdown } = await loadExports();
     exportMarkdown(prepared, { filename: `${baseName}.md`, direction: directionFor(language) });
   };
 
   const downloadGroundTruth = async () => {
     const prepared = exportPages();
+    const { exportGroundTruth } = await loadExports();
     const { lines } = await exportGroundTruth(prepared, { filename: `${baseName}-ground-truth.zip`, language });
     if (!lines) alert('No lines with word boxes to export yet.');
   };
@@ -1893,12 +1922,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </div>
                 );
   const processingStatus = (
-                  <ProcessingStatus
-                    phase={progressPhase}
-                    progress={progress}
-                    batch={batch}
-                    darkMode={darkMode}
-                  />
+                  <Suspense fallback={<div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>}>
+                    <ProcessingStatus
+                      phase={progressPhase}
+                      progress={progress}
+                      batch={batch}
+                      darkMode={darkMode}
+                    />
+                  </Suspense>
   );
   const processButtons = (
                 <div className="flex justify-center gap-3 flex-wrap">
@@ -2068,6 +2099,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   );
   const boxEditor = showBoxEditor && ocrResult && preprocessInfo && (
                 <div className="mb-4">
+                  <Suspense fallback={<div className="flex justify-center py-6"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>}>
                   <BoxEditor
                     key={`${page.id}-${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
                     result={ocrResult}
@@ -2076,6 +2108,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onApply={applyBoxEdits}
                     onClose={() => setShowBoxEditor(false)}
                   />
+                  </Suspense>
                 </div>
               );
   const aiPanel = aiAvailability?.available && (
@@ -2170,7 +2203,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
           {/* Language Selector */}
           <div className={hasResult ? 'mb-4' : 'mb-6'}>
-            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label={t(ui.textLanguage)}>
+            <div ref={languageGroupRef} className="relative flex items-center gap-2 flex-wrap justify-center" role="group" aria-label={t(ui.textLanguage)}>
+              {/* The chosen language's pill glides to the new choice. */}
+              <span
+                ref={languagePillRef}
+                className="glide absolute top-0 left-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20 pointer-events-none"
+                style={{ opacity: 0 }}
+                aria-hidden="true"
+              />
               <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
               {languages.map((lang) => {
                 const active = language === lang.code;
@@ -2178,6 +2218,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <button
                     key={lang.code}
                     type="button"
+                    data-text-lang={lang.code}
                     onClick={() => setLanguage(lang.code)}
                     aria-pressed={active}
                     title={uiLang === 'ug' ? lang.nameEn : lang.name}
@@ -2189,15 +2230,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
                     }`}
                   >
-                    {/* The chosen language's pill glides to the new choice. */}
-                    {active && (
-                      <motion.span
-                        layoutId="language-pill"
-                        className="absolute inset-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20"
-                        transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
-                        aria-hidden="true"
-                      />
-                    )}
                     {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
                     <T v={{ ug: lang.name, en: lang.nameEn }} className="relative" />
                   </button>
@@ -2712,15 +2744,17 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       />
                     </div>
                     <div id="tools-panel-find" role="tabpanel" aria-labelledby="tools-tab-find" hidden={toolTab !== 'find'}>
-                      <FindReplacePanel
-                        texts={pageTexts}
-                        activePage={activePage}
-                        darkMode={darkMode}
-                        onGoTo={goToMatch}
-                        onReplaceInPage={setPageText}
-                        getCaret={findCaret}
-                        focusSignal={findFocus}
-                      />
+                      <Suspense fallback={null}>
+                        <FindReplacePanel
+                          texts={pageTexts}
+                          activePage={activePage}
+                          darkMode={darkMode}
+                          onGoTo={goToMatch}
+                          onReplaceInPage={setPageText}
+                          getCaret={findCaret}
+                          focusSignal={findFocus}
+                        />
+                      </Suspense>
                     </div>
                     <div id="tools-panel-format" role="tabpanel" aria-labelledby="tools-tab-format" hidden={toolTab !== 'format'}>
                       {text.trim() ? (
@@ -2748,7 +2782,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         </div>
       </main>
 
-      {showScanner && <BookScanner onDone={loadScannedPages} onClose={() => setShowScanner(false)} />}
+      {showScanner && (
+        <Suspense fallback={null}>
+          <BookScanner onDone={loadScannedPages} onClose={() => setShowScanner(false)} />
+        </Suspense>
+      )}
 
       {/* History Modal */}
       {showHistory && (

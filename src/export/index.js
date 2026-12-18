@@ -15,7 +15,7 @@ import { buildDocx } from './docx';
 import { detectStructure, structureToMarkdown } from '../ocr/structure';
 import { dataUrlToBytes, downloadBlob } from './bytes';
 
-export { downloadBlob } from './bytes';
+export { downloadBlob, joinPagesForText } from './bytes';
 export { createZip } from './zip';
 
 /**
@@ -57,17 +57,6 @@ export function layoutPlainText(text, { width, height }) {
   });
 }
 
-/**
- * Every page's text in one file, each under a marker line, so a page can be
- * found in the file: a blank line alone is also a paragraph break. Pages that
- * gave no text keep their marker, so the numbering matches the source.
- *
- * @param {string[]} texts  one per page, in order
- * @returns {string}
- */
-export function joinPagesForText(texts) {
-  return `${texts.map((t, i) => `--- بەت ${i + 1} / Page ${i + 1} ---\n${(t ?? '').trim()}`).join('\n\n')}\n`;
-}
 
 /** A hyphen attached to the end of a word: the word continues on the next line. */
 const TRAILING_HYPHEN = /(\p{L})[-\u2010\u2011]$/u;

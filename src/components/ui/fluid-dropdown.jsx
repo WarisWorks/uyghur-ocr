@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { ChevronDown, Check } from 'lucide-react';
+import { useGlide } from './useGlide';
 
 /**
  * Fluid dropdown: a select with a springy open/close, a highlight that glides
@@ -45,26 +45,17 @@ function useClickAway(ref, handler, active) {
 function OptionIcon({ icon: Icon, color, lit }) {
   if (!Icon) return null;
   return (
-    <motion.span
-      className="relative w-5 h-5 shrink-0 flex items-center justify-center"
-      initial={false}
-      animate={{ scale: lit ? 1.15 : 1 }}
+    <span
+      className={`relative w-5 h-5 shrink-0 flex items-center justify-center transition-transform duration-200 ${lit ? 'scale-[1.15]' : ''}`}
       aria-hidden="true"
     >
       <Icon className="w-5 h-5" style={lit ? { color } : undefined} />
-    </motion.span>
+    </span>
   );
 }
 
-const listVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { when: 'beforeChildren', staggerChildren: 0.05 } },
-};
-const itemVariants = {
-  hidden: { opacity: 0, y: -8 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.25, ease: [0.25, 0.1, 0.25, 1] } },
-};
-const spring = { type: 'spring', stiffness: 500, damping: 32, mass: 1 };
+/** Delay between the options appearing one after another, in ms. */
+const STAGGER_MS = 45;
 
 export function FluidDropdown({
   options, value, onChange, labelledBy, darkMode = true, className = '', inline = false,
@@ -78,9 +69,12 @@ export function FluidDropdown({
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   const listRef = useRef(null);
+  const highlightRef = useRef(null);
 
   const selected = options.find((o) => o.id === value) ?? options[0];
   const highlightedId = hoveredId ?? activeId ?? selected?.id;
+  // One highlight that glides between the options.
+  useGlide(listRef, highlightRef, isOpen && highlightedId ? `[data-option="${CSS.escape(highlightedId)}"]` : null);
 
   const close = useCallback((returnFocus = true) => {
     setIsOpen(false);
@@ -141,7 +135,7 @@ export function FluidDropdown({
   const mutedClass = darkMode ? 'text-neutral-400' : 'text-slate-500';
 
   return (
-    <MotionConfig reducedMotion="user">
+    <>
       <div ref={rootRef} className={`relative w-full ${className}`}>
         <button
           ref={buttonRef}
@@ -160,33 +154,24 @@ export function FluidDropdown({
             </span>
             <span className="min-w-0">{selected?.label}</span>
           </span>
-          <motion.span
-            animate={{ rotate: isOpen ? 180 : 0 }}
-            transition={{ duration: 0.2 }}
-            className={`flex items-center justify-center w-5 h-5 shrink-0 ${mutedClass}`}
+          <span
+            className={`flex items-center justify-center w-5 h-5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''} ${mutedClass}`}
             aria-hidden="true"
           >
             <ChevronDown className="w-4 h-4" />
-          </motion.span>
+          </span>
         </button>
 
-        <AnimatePresence>
+        {/* Opens with a quick drop (CSS); closes at once, so a choice feels
+            immediate and the old list cannot be clicked again. */}
           {isOpen && (
-            <motion.div
-              initial={{ opacity: 1, height: 0 }}
-              animate={{ opacity: 1, height: 'auto', transition: spring }}
-              // Close quickly, and ignore clicks while closing, so a choice
-              // feels immediate and the old list cannot be clicked again.
-              exit={{ opacity: 0, height: 0, pointerEvents: 'none', transition: { duration: 0.15, ease: 'easeOut' } }}
-              className={inline ? 'relative mt-2 overflow-hidden' : 'absolute inset-x-0 top-full mt-2 z-50 overflow-hidden'}
+            <div
+              className={inline ? 'relative mt-2' : 'absolute inset-x-0 top-full mt-2 z-50'}
             >
-              <motion.div
-                className={`w-full border p-1 shadow-xl shadow-black/20 ${panelClass}`}
-                initial={{ borderRadius: 8 }}
-                animate={{ borderRadius: 14, transition: { duration: 0.2 } }}
-                style={{ transformOrigin: 'top' }}
+              <div
+                className={`animate-pop-open w-full rounded-[14px] border p-1 shadow-xl shadow-black/20 ${panelClass}`}
               >
-                <motion.ul
+                <ul
                   ref={listRef}
                   id={listId}
                   role="listbox"
@@ -194,16 +179,19 @@ export function FluidDropdown({
                   aria-labelledby={labelledBy}
                   aria-activedescendant={activeId ? optionId(activeId) : undefined}
                   onKeyDown={onListKeyDown}
-                  className="py-1 focus:outline-none"
-                  variants={listVariants}
-                  initial="hidden"
-                  animate="visible"
+                  className="relative py-1 focus:outline-none"
                 >
-                  {options.map((option) => {
+                  <span
+                    ref={highlightRef}
+                    className={`glide absolute top-0 left-0 rounded-lg pointer-events-none ${highlightClass}`}
+                    style={{ opacity: 0 }}
+                    aria-hidden="true"
+                  />
+                  {options.map((option, index) => {
                     const isSelected = option.id === selected?.id;
                     const isLit = option.id === highlightedId;
                     return (
-                      <motion.li key={option.id} variants={itemVariants} role="presentation">
+                      <li key={option.id} role="presentation" className="animate-rise-in" style={{ animationDelay: `${index * STAGGER_MS}ms` }}>
                         <div
                           id={optionId(option.id)}
                           role="option"
@@ -217,15 +205,6 @@ export function FluidDropdown({
                             isLit || isSelected ? (darkMode ? 'text-neutral-100' : 'text-slate-900') : mutedClass
                           }`}
                         >
-                          {/* One highlight that glides between options. */}
-                          {isLit && (
-                            <motion.span
-                              layoutId={`${id}-highlight`}
-                              className={`absolute inset-0 rounded-lg ${highlightClass}`}
-                              transition={{ type: 'spring', bounce: 0.15, duration: 0.45 }}
-                              aria-hidden="true"
-                            />
-                          )}
                           <span className="relative mt-0.5">
                             <OptionIcon icon={option.icon} color={option.color} lit={isLit || isSelected} />
                           </span>
@@ -242,16 +221,15 @@ export function FluidDropdown({
                         {option.dividerAfter && (
                           <div className={`mx-3 my-1.5 border-t ${dividerClass}`} role="separator" />
                         )}
-                      </motion.li>
+                      </li>
                     );
                   })}
-                </motion.ul>
-              </motion.div>
-            </motion.div>
+                </ul>
+              </div>
+            </div>
           )}
-        </AnimatePresence>
       </div>
-    </MotionConfig>
+    </>
   );
 }
 
