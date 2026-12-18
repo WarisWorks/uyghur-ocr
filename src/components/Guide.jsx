@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   X, Upload, SlidersHorizontal, ScanText, PencilLine, SpellCheck, BookOpenText, Languages, FileDown,
   Sparkles, WifiOff, Lightbulb, ScanLine, Wand2, Newspaper, Feather, Undo, Redo, Undo2, ImagePlus,
-  Camera, FileText, Keyboard, History, ArrowRight,
+  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe,
 } from 'lucide-react';
 import { T, useT } from '../i18n/language';
 
@@ -65,20 +65,20 @@ const SECTIONS = [
     ug: 'يۈكلەش',
     en: 'Upload',
     items: [
-      { icon: ImagePlus, ug: 'رەسىمنى سۆرەپ تاشلاڭ، تاللاڭ ياكى Ctrl+V بىلەن چاپلاڭ.', en: 'Drag an image in, choose one, or paste it with Ctrl+V.' },
+      { icon: ImagePlus, ug: 'رەسىمنى سۆرەپ تاشلاڭ، تاللاڭ ياكى Ctrl+V بىلەن چاپلاڭ. باش بەتتە چاپلىسىڭىزمۇ بولىدۇ.', en: 'Drag an image in, choose one, or paste it with Ctrl+V, even on the home page.' },
       { icon: Camera, ug: 'تېلېفوندا «كامېرا» بىلەن بىۋاسىتە رەسىمگە ئالالايسىز.', en: 'On a phone, take a photo directly with Camera.' },
-      { icon: FileText, ug: 'PDF ياكى بىر قانچە رەسىم يۈكلىسىڭىز، ھەر بىرى ئايرىم بەت بولىدۇ.', en: 'A PDF or several images become pages you can read one by one or all at once.' },
+      { icon: FileText, ug: 'PDF ياكى بىر قانچە رەسىم يۈكلىسىڭىز، ھەر بىرى ئايرىم بەت بولىدۇ. «بۇ بەت» ياكى «بارلىق بەتلەر» نى ئوقۇيالايسىز؛ [ ۋە ] بىلەن بەت ئالماشتۇرىسىز.', en: 'A PDF or several images become pages. Read This page or All pages; [ and ] move between them.' },
     ],
   },
   {
     id: 'cleanup',
     icon: SlidersHorizontal,
-    ug: 'رەسىمنى تازىلاش',
-    en: 'Image cleanup',
+    ug: 'رەسىم قوراللىرى',
+    en: 'Image Tools',
     items: [
-      { ug: 'تونۇشتىن بۇرۇن رەسىم ئاپتوماتىك تۈزلىنىدۇ، قىيسىقلىقى توغرىلىنىدۇ، تېكىست ئېنىقلىنىدۇ.', en: 'Before reading, the image is straightened and the text sharpened automatically.' },
-      { ug: '«ئاپتوماتىك» كۆپىنچە ياخشى. نەتىجە ناچار بولسا «سكانېر»، «فوتو» ياكى «ئېكران» نى سىناپ بېقىڭ.', en: 'Auto is usually best. If a page reads badly, try Scan, Photo or Screen.' },
-      { ug: 'يورۇقلۇق، سېلىشتۇرما ۋە ئايلاندۇرۇش تەڭشەكلىرىمۇ بار.', en: 'Brightness, contrast and rotation can be adjusted by hand.' },
+      { icon: Crop, ug: '«بەتنى تۈزلەش»: يانتۇ تارتىلغان بەتنى تېپىپ، قىرلىرىنى كېسىپ تۈز قىلىدۇ. تېلېفون سۈرىتى ئۈچۈن ئەڭ مۇھىم. ئۇ ئاپتوماتىك ئوچۇق.', en: 'Straighten page finds a page photographed at an angle, crops it and flattens it. It matters most for phone photos, and is on by default.' },
+      { ug: 'تونۇشتىن بۇرۇن رەسىم تازىلىنىدۇ، قىيسىقلىقى توغرىلىنىدۇ. «ئاپتوماتىك» كۆپىنچە ياخشى؛ نەتىجە ناچار بولسا «سكانېر»، «سۈرەت» ياكى «ئېكران» نى سىناپ بېقىڭ.', en: 'Before reading, the image is cleaned and deskewed. Auto is usually best; if a page reads badly, try Scan, Photo or Screen.' },
+      { ug: 'يورۇقلۇق، سېلىشتۇرما ۋە ئايلاندۇرۇشنى قولدا تەڭشىگىلى بولىدۇ. «تونۇش قورالى كۆرىدىغىنى» دا تازىلانغان رەسىمنى كۆرەلەيسىز.', en: 'Brightness, contrast and rotation can be set by hand. “What the OCR engine sees” shows the cleaned image.' },
     ],
   },
   {
@@ -88,8 +88,20 @@ const SECTIONS = [
     en: 'Extract text',
     items: [
       { ug: 'تونۇش پۈتۈنلەي ئۈسكۈنىڭىزدە بولىدۇ: رەسىم ھېچقاياققا يوللانمايدۇ.', en: 'Recognition runs on your device: your image is not uploaded anywhere.' },
-      { ug: 'ئۇيغۇرچە، ئەرەبچە ۋە ئىنگلىزچىنى تونۇيدۇ. تىلنى تاللاپ بېرىڭ.', en: 'Reads Uyghur, Arabic and English. Choose the language first.' },
+      { ug: 'ئۇيغۇرچە، ئەرەبچە، ئىنگلىزچە ۋە باشقا تىللارنى تونۇيدۇ. ئاۋۋال تېكىستنىڭ تىلىنى تاللاڭ.', en: 'Reads Uyghur, Arabic, English and more. Choose the language of the text first.' },
+      { icon: Crop, ug: '«بىر قىسمىنى تاللاش»: بەتنىڭ پەقەت بىر بۆلىكىنى ئوقۇماقچى بولسىڭىز، ئۇنى بەت ئۈستىدە سىزىپ تاللاڭ.', en: 'Select an area to read: drag on the page to read only one part of it, such as a column or a caption.' },
       { ug: 'ئۆتكۈزۈۋېتىلگەن قۇرلار، شېئىر نومۇرلىرى ۋە ماۋزۇلار قايتا ئوقۇلىدۇ.', en: 'Lines the first pass skipped, verse numbers and headings are read again automatically.' },
+    ],
+  },
+  {
+    id: 'view',
+    icon: Columns2,
+    ug: 'تېكىست ۋە بەتنى كۆرۈش',
+    en: 'See the text and the page',
+    items: [
+      { icon: Columns2, ug: '«سېلىشتۇرۇش»: بەت رەسىمى بىلەن تېكىست يانمۇيان چىقىدۇ؛ رەسىمگە قاراپ تۇرۇپ تېكىستنى تۈزىتەلەيسىز.', en: 'Compare puts the page image beside the text, so you can correct the text while looking at the page.' },
+      { icon: Highlighter, ug: '«خاتا سۆزلەر»: سېرىق سۆزلەر ئىشەنچسىز ئوقۇلغان، قىزىل سۆزلەر ئىملا خاتالىقى. سۆزنى چېكىپ تېكىستتىن تېپىڭ.', en: 'Flagged words: amber words were read with low confidence, red ones are misspelled. Click a word to find it in the text.' },
+      { icon: Eye, ug: '«ئەسلى رەسىم»: يۈكلىگەن رەسىمنى چوڭ كۆرسىتىدۇ.', en: 'Original image shows the page you uploaded, large.' },
     ],
   },
   {
@@ -98,9 +110,8 @@ const SECTIONS = [
     ug: 'تەھرىرلەش',
     en: 'Edit',
     items: [
-      { icon: PencilLine, ug: 'نەتىجە رامكىسىنى چېكىپ، خۇددى خاتىرە دەپتىرىدەك بىۋاسىتە يېزىڭ.', en: 'Click the result box and type, like any text editor.' },
-      { icon: Undo, ug: '«ئەمەلدىن قالدۇرۇش» ئاخىرقى ئۆزگەرتىشنى بىكار قىلىدۇ.', en: 'Undo takes back the last change.' },
-      { icon: Redo, ug: '«قايتا ئىشلىتىش» بىكار قىلىنغاننى قايتۇرىدۇ.', en: 'Redo brings it back.' },
+      { icon: PencilLine, ug: '«تېكىست» بەتكۈچىدە تېكىستنى چېكىپ، خۇددى خاتىرە دەپتىرىدەك بىۋاسىتە يېزىڭ.', en: 'On the Text tab, click the text and type, like any text editor.' },
+      { icon: Undo, ug: '«ئەمەلدىن قالدۇرۇش» ئاخىرقى ئۆزگەرتىشنى بىكار قىلىدۇ؛ «قايتا ئىشلىتىش» ئۇنى قايتۇرىدۇ.', en: 'Undo takes back the last change; Redo brings it back.' },
       { icon: ScanText, ug: '«رەسىم ئۈستىدە تۈزىتىش»: ھەر بىر سۆز رەسىمدىكى ئورنى بىلەن كۆرسىتىلىدۇ؛ ئىشەنچسىز سۆزلەر رەڭلىك.', en: 'Fix on image shows every word on the page; doubtful words are highlighted.' },
       { icon: Undo2, ug: '«ئەسلى نەتىجىگە قايتۇرۇش» بارلىق تۈزىتىشنى ئۆچۈرۈپ، تونۇلغان تېكىستنى قايتۇرىدۇ.', en: 'Restore discards your edits and brings back the recognised text.' },
     ],
@@ -108,21 +119,23 @@ const SECTIONS = [
   {
     id: 'check',
     icon: SpellCheck,
-    ug: 'تېكىست تەكشۈرۈش',
-    en: 'Text check',
+    ug: 'ئىملا ۋە تېكىست تەكشۈرۈش',
+    en: 'Spelling and text check',
     items: [
-      { ug: 'ئىملا خاتالىقلىرى ۋە OCR دا ئوخشاش كۆرۈنىدىغان ھەرپلەر (ە/ھ، ى/ي، ۇ/ۈ) تېپىلىدۇ.', en: 'Finds spelling slips and letters OCR confuses (ە/ھ, ى/ي, ۇ/ۈ).' },
-      { ug: 'تەۋسىيەنى بىر چېكىپ قوبۇل قىلىڭ، ياكى «توغرا» دەپ شەخسىي لۇغەتكە قوشۇڭ.', en: 'Accept a suggestion with one click, or add a correct word to your own dictionary.' },
+      { icon: SpellCheck, ug: '«ئىملا تەكشۈرۈش»: سۆزلەرنى ئىملانىڭ 441 مىڭ سۆزلۈك لۇغىتى بىلەن تەكشۈرىدۇ. تور كېرەك؛ پەقەت سۆزلەر ئەۋەتىلىدۇ، رەسىم ئەۋەتىلمەيدۇ.', en: 'Spelling check compares the words with Imla’s 441,000-word dictionary. It needs a connection; only the words are sent, never the image.' },
+      { ug: 'تەۋسىيەنى چەكسىڭىز، شۇ سۆز ھەممە يەردە ئالماشتۇرۇلىدۇ؛ ئەمەلدىن قالدۇرغىلى بولىدۇ.', en: 'Choosing a suggestion replaces the word everywhere it appears, and can be undone.' },
+      { icon: Zap, ug: '«تېز تەكشۈرۈش»: تورسىز، ئۈسكۈنىدىلا ئىشلەيدۇ. OCR دا ئوخشاش كۆرۈنىدىغان ھەرپلەرنى (ە/ھ، ى/ي، ۇ/ۈ) ۋە كودلاش خاتالىقلىرىنى تاپىدۇ.', en: 'Quick check works offline, on your device. It finds letters OCR confuses (ە/ھ, ى/ي, ۇ/ۈ) and encoding slips.' },
+      { icon: BookPlus, ug: 'توغرا سۆزنى شەخسىي لۇغىتىڭىزگە قوشسىڭىز، ئۇ قايتا بەلگىلەنمەيدۇ.', en: 'Add a correct word to your own dictionary and it will not be flagged again.' },
     ],
   },
   {
     id: 'reading',
     icon: BookOpenText,
-    ug: 'ئوقۇشقا ماسلاشتۇرۇش',
-    en: 'Format for reading',
+    ug: 'ئوقۇش شەكلى',
+    en: 'Reading format',
     intro: {
-      ug: 'كىتاب بېتىدە قۇرلار بەت كەڭلىكىدە ئۈزۈلىدۇ. بۇ ئىقتىدار ئوقۇشقا قۇلايلىق نۇسخا تەييارلايدۇ؛ ئەسلى تېكىست ئۆزگەرمەيدۇ.',
-      en: 'A printed page breaks lines at the edge of the page. This makes a reading copy that flows; the recognised text itself is not changed.',
+      ug: 'كىتاب بېتىدە قۇرلار بەت كەڭلىكىدە ئۈزۈلىدۇ. بۇ ئىقتىدار ئوقۇشقا قۇلايلىق نۇسخا تەييارلايدۇ؛ ئەسلى تېكىست ئۆزگەرمەيدۇ. ئوقۇش نۇسخىسىنى بىۋاسىتە تەھرىرلىگىلى بولىدۇ، «قۇر ئۇلاش ياكى ئايرىش» بىلەن ھەر بىر قۇر ئاخىرىنى ئۆزىڭىز بەلگىلىيەلەيسىز.',
+      en: 'A printed page breaks lines at the edge of the page. This makes a reading copy that flows; the recognised text itself is not changed. You can type in the reading copy, and Join or keep breaks lets you decide each line end yourself.',
     },
     modes: true,
   },
@@ -132,7 +145,7 @@ const SECTIONS = [
     ug: 'يېزىق ئالماشتۇرۇش',
     en: 'Change script',
     items: [
-      { ug: 'نەتىجىنى ئەرەب يېزىقى (UEY)، لاتىن يېزىقى (ULY) ياكى كىرىل يېزىقى (USY) غا ئالماشتۇرالايسىز.', en: 'Show the result in Arabic (UEY), Latin (ULY) or Cyrillic (USY) script.' },
+      { ug: 'نەتىجىنى ئەرەب يېزىقى (UEY)، لاتىن يېزىقى (ULY) ياكى كىرىل يېزىقى (USY) دا كۆرسىتەلەيسىز.', en: 'Show the result in Arabic (UEY), Latin (ULY) or Cyrillic (USY) script.' },
     ],
   },
   {
@@ -141,10 +154,10 @@ const SECTIONS = [
     ug: 'چۈشۈرۈش',
     en: 'Export',
     items: [
-      { ug: 'تېكىست \u2066(.txt)\u2069: ئاددىي تېكىست.', en: 'Text (.txt): plain text.' },
+      { ug: 'تېكىست \u2066(.txt)\u2069: ئاددىي تېكىست. ئوقۇش شەكلى تاللانغان بولسا، فورماتلانغان تېكىستنىمۇ چۈشۈرگىلى بولىدۇ.', en: 'Text (.txt): plain text. With a reading format chosen, the formatted text can be downloaded too.' },
       { ug: '\u2066Word (.docx)\u2069 ۋە Markdown: ماۋزۇ، ئابزاس ۋە جەدۋەل ساقلىنىدۇ.', en: 'Word (.docx) and Markdown: headings, paragraphs and tables kept.' },
       { ug: 'ئىزدىگىلى بولىدىغان PDF: بەت رەسىمى ئۆز پېتى، ئەمما ئىچىدىن ئىزدىگىلى ۋە كۆچۈرگىلى بولىدۇ.', en: 'Searchable PDF: looks like the scan, but you can search and copy its text.' },
-      { ug: 'مەشىق سانلىق مەلۇماتى: OCR مودېلىنى تەربىيىلەش ئۈچۈن قۇر رەسىملىرى.', en: 'Training data: line images for improving the OCR model.' },
+      { ug: 'مەشىق سانلىق مەلۇماتى: OCR مودېلىنى تەربىيىلەش ئۈچۈن قۇر رەسىملىرى ۋە تۈزىتىلگەن تېكىستى.', en: 'Training data: line images with their corrected text, for improving the OCR model.' },
     ],
   },
   {
@@ -153,18 +166,19 @@ const SECTIONS = [
     ug: 'AI بىلەن ئوقۇش',
     en: 'Read with AI',
     items: [
-      { ug: 'بەت ناچار ئوقۇلسا، AI ئارقىلىق قايتا ئوقۇتۇش تاللىمىسى چىقىدۇ. ئۇ پەقەت سىز باسقاندا ئىشلەيدۇ ۋە تور تەلەپ قىلىدۇ.', en: 'When a page reads poorly you are offered an AI read. It only runs when you press it, and needs a connection.' },
+      { ug: 'بەت ناچار ئوقۇلسا، AI ئارقىلىق قايتا ئوقۇتۇش تاللىمىسى چىقىدۇ. ئۇ پەقەت سىز باسقاندا ئىشلەيدۇ، رەسىمنى ئەۋەتىدۇ ۋە تور تەلەپ قىلىدۇ.', en: 'When a page reads poorly you are offered an AI read. It only runs when you press it, sends the image, and needs a connection.' },
     ],
   },
   {
     id: 'offline',
     icon: WifiOff,
-    ug: 'تورسىز ۋە تارىخ',
-    en: 'Offline and history',
+    ug: 'تىل، تورسىز ۋە تارىخ',
+    en: 'Language, offline and history',
     items: [
+      { icon: Globe, ug: 'بەتنىڭ ئۈستىدىكى «ئۇ | EN» بىلەن كۆرۈنمە يۈز تىلىنى ئۇيغۇرچە ياكى ئىنگلىزچىگە ئالماشتۇرۇڭ. تاللىشىڭىز ئېسىدە قالىدۇ.', en: 'Switch the interface between Uyghur and English with ئۇ | EN at the top. Your choice is remembered.' },
       { icon: WifiOff, ug: 'بىر قېتىم ئاچقاندىن كېيىن، تورسىزمۇ ئىشلەيدۇ. ئۇنى ئەپ سۈپىتىدە ئورنىتالايسىز.', en: 'After the first visit it works offline, and can be installed as an app.' },
       { icon: History, ug: 'ئىلگىرىكى نەتىجىلەر «تارىخ» تا ساقلىنىدۇ (پەقەت ئۈسكۈنىڭىزدە).', en: 'Past results are kept in History, on your device only.' },
-      { icon: Keyboard, ug: 'تېزلەتمە كۇنۇپكىلارنى كۆرۈش ئۈچۈن ? نى بېسىڭ.', en: 'Press ? to see keyboard shortcuts.' },
+      { icon: Keyboard, ug: 'قىسقا كۇنۇپكىلارنى كۆرۈش ئۈچۈن ? نى بېسىڭ.', en: 'Press ? to see the keyboard shortcuts.' },
     ],
   },
 ];
@@ -173,6 +187,7 @@ const TIPS = [
   { ug: 'بەتنى تۈز ۋە يورۇق يەردە رەسىمگە ئېلىڭ؛ سايە چۈشمىسۇن.', en: 'Photograph the page flat and in even light, without shadows.' },
   { ug: 'بىر رەسىمدە بىر بەت بولسۇن، بەتنىڭ ھەممىسى كۆرۈنسۇن.', en: 'One page per photo, with the whole page in frame.' },
   { ug: 'خەت ئۇششاق بولسا، يېقىنراق ئېلىڭ.', en: 'If the print is small, move closer.' },
+  { ug: 'بەت ئارقا كۆرۈنۈشتىن ئېنىق ئايرىلىپ تۇرسا، «بەتنى تۈزلەش» ياخشىراق ئىشلەيدۇ.', en: 'Straighten page works best when the page stands out clearly from what is behind it.' },
 ];
 
 const GUIDE = {
