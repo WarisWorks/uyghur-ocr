@@ -6,7 +6,7 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
 import { docTabs, toolTabs, sourceBar } from '@/content/ocr';
@@ -118,6 +118,18 @@ function pageList(numbers) {
     i = j;
   }
   return out.join(', ');
+}
+
+/** Where the chosen document view (Text or Compare) is remembered. */
+const DOC_VIEW_KEY = 'ocr.docView';
+
+/** The document view to open with: Compare if the reader last chose it. */
+function preferredDocView() {
+  try {
+    return localStorage.getItem(DOC_VIEW_KEY) === 'compare' ? 'compare' : 'edit';
+  } catch {
+    return 'edit';
+  }
 }
 
 /** How a read went, from its text: almost nothing read counts as empty. */
@@ -246,7 +258,17 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const imlaCheck = useImlaSpellCheck({ pages, activePage, onApplyToPage: setPageText });
   // The workspace's tabs: what the document side shows ('edit', 'flagged',
   // 'original') and which tool is open ('spelling', 'quick', 'format', 'ai').
-  const [docTab, setDocTab] = useState('edit');
+  // 'compare' (page image beside the text) is remembered for the next
+  // document once chosen; the other views are not.
+  const [docTab, setDocTab] = useState(preferredDocView);
+  const [compareZoom, setCompareZoom] = useState(false);
+  const chooseDocTab = (id) => {
+    setShowBoxEditor(false);
+    setDocTab(id);
+    if (id === 'compare' || id === 'edit') {
+      try { localStorage.setItem(DOC_VIEW_KEY, id); } catch { /* private mode: not remembered */ }
+    }
+  };
   const [toolTab, setToolTab] = useState('spelling');
   /** Open suggestions of the quick (offline) check, for its tab badge. */
   const [quickCount, setQuickCount] = useState(0);
@@ -254,7 +276,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // its results go away, go back to the editable text.
   const imlaHasResults = imlaCheck.hasResults;
   useEffect(() => {
-    if (imlaHasResults) setDocTab('flagged');
+    // In Compare the reader chose the image beside the text; keep it.
+    if (imlaHasResults) setDocTab((tab) => (tab === 'compare' ? tab : 'flagged'));
     else setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
   }, [imlaHasResults]);
 
@@ -416,7 +439,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   };
 
   const resetDocumentState = () => {
-    setDocTab('edit');
+    setDocTab(preferredDocView());
+    setCompareZoom(false);
     setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
@@ -1384,6 +1408,75 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   )}
                 </div>
   );
+  const comparing = docTab === 'compare' && !showBoxEditor;
+  /** Compare: the page image, scrollable, with zoom and the processed view. */
+  const compareImage = (
+    <figure className="min-w-0 order-first md:order-last md:sticky md:top-[10rem]" data-testid="compare-image">
+      <figcaption className="mb-2 flex items-center justify-between gap-2 flex-wrap">
+        <span className={`text-sm flex items-center gap-2 ${textClass}`}>
+          <ImageIcon className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+          <span className="uyghur-text">{docTabs.original.ug}</span>
+          <span className={`text-xs ${textMutedClass}`}>{docTabs.original.en}</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          {preprocessInfo && (
+            <button
+              type="button"
+              onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
+              aria-pressed={showPreprocessedPreview}
+              className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                showPreprocessedPreview ? 'bg-indigo-500 text-white' : iconButtonClass
+              }`}
+              title="Show what the OCR engine read (the cleaned-up image)"
+            >
+              {showPreprocessedPreview ? 'Show original' : 'Show processed'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCompareZoom(!compareZoom)}
+            aria-pressed={compareZoom}
+            className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-500 text-white' : iconButtonClass}`}
+            title={compareZoom ? 'Fit the page to the column' : 'Zoom in to read small print'}
+            aria-label={compareZoom ? 'Zoom out' : 'Zoom in'}
+          >
+            {compareZoom ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+          </button>
+        </span>
+      </figcaption>
+      <div
+        className={`rounded-xl border overflow-auto overscroll-contain h-[50vh] md:h-[calc(100vh-17rem)] min-h-72 ${
+          darkMode ? 'bg-white/5 border-white/15' : 'bg-slate-100 border-slate-300'
+        }`}
+      >
+        {image ? (
+          <img
+            src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+            alt={`Original page${isMultiPage ? ` ${activePage + 1}` : ''}`}
+            onClick={() => setCompareZoom(!compareZoom)}
+            className={`block ${compareZoom ? 'w-[200%] max-w-none cursor-zoom-out' : 'w-full cursor-zoom-in'}`}
+            style={showPreprocessedPreview && preprocessInfo ? undefined : {
+              filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
+            }}
+          />
+        ) : (
+          <div className={`h-full flex flex-col items-center justify-center gap-2 text-xs ${textMutedClass}`}>
+            {page?.render ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
+                <span>Rendering page {activePage + 1}…</span>
+              </>
+            ) : (
+              <>
+                <FileText className="w-5 h-5" />
+                <span>Image not kept in history for this page</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </figure>
+  );
   const boxEditor = showBoxEditor && ocrResult && preprocessInfo && (
                 <div className="mb-4">
                   <BoxEditor
@@ -1766,7 +1859,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     in a right-to-left page, on top on a phone). */}
                 <div
                   data-testid="document-pane"
-                  className={`lg:col-span-7 min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 ${cardClass}`}
+                  data-view={comparing ? 'compare' : docTab}
+                  className={`${comparing ? 'lg:col-span-12 2xl:col-span-8' : 'lg:col-span-7'} min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 ${cardClass}`}
                 >
                   <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
                     <TabBar
@@ -1774,7 +1868,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       label="Show the text or the page"
                       darkMode={darkMode}
                       value={showBoxEditor ? 'edit' : docTab}
-                      onChange={(id) => { setShowBoxEditor(false); setDocTab(id); }}
+                      onChange={chooseDocTab}
                       tabs={[
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
                         ...(imlaCheck.hasResults ? [{
@@ -1783,6 +1877,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           title: 'The text with the words the spelling check flagged underlined',
                         }] : []),
                         { id: 'original', icon: ImageIcon, ...docTabs.original },
+                        { id: 'compare', icon: Columns2, ...docTabs.compare, title: 'The page image beside the text, to read and fix at once' },
                       ]}
                     />
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1839,11 +1934,17 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   {boxEditor}
 
                   <div
-                    id="doc-panel-edit"
+                    id={comparing ? 'doc-panel-compare' : 'doc-panel-edit'}
                     role="tabpanel"
-                    aria-labelledby="doc-tab-edit"
-                    hidden={showBoxEditor || docTab !== 'edit'}
+                    aria-labelledby={comparing ? 'doc-tab-compare' : 'doc-tab-edit'}
+                    hidden={showBoxEditor || (docTab !== 'edit' && docTab !== 'compare')}
+                    className={comparing ? 'grid grid-cols-1 md:grid-cols-2 gap-4 items-start' : ''}
+                    data-testid={comparing ? 'compare-view' : undefined}
                   >
+                    {/* Compare: the page image. Second in the markup, so on the
+                        left of a right-to-left page; on a phone, above the text. */}
+                    {comparing && compareImage}
+                    <div className="min-w-0" data-testid={comparing ? 'compare-text' : undefined}>
                     {formatted && (
                 <ReadingPreview
                   key={`${page.id}-${readingMode}`}
@@ -1876,7 +1977,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     value={text}
                     onChange={(e) => setText(e.target.value, 'typing')}
                     placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
-                    className={`w-full h-[55vh] min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
+                    className={`w-full ${comparing ? 'h-[60vh] md:h-[calc(100vh-19rem)]' : 'h-[55vh]'} min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"
                     spellCheck={false}
                   />
@@ -1885,6 +1986,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span>
                         <span dir="ltr">Click the text to edit it directly</span>
                       </p>
+                    </div>
                     </div>
                   </div>
 
@@ -1920,7 +2022,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     quick offline check, reading format, and AI. */}
                 <div
                   data-testid="tools-pane"
-                  className={`lg:col-span-5 min-w-0 lg:sticky lg:top-[9.75rem] rounded-3xl border backdrop-blur-xl p-3 md:p-4 flex flex-col lg:h-[calc(100vh-11rem)] lg:min-h-[32rem] ${cardClass}`}
+                  className={`${comparing
+                    // Compare: a third column on very wide screens (1536px and
+                    // up), below the document on laptops.
+                    ? 'lg:col-span-12 2xl:col-span-4 2xl:sticky 2xl:top-[9.75rem] 2xl:h-[calc(100vh-11rem)] 2xl:min-h-[32rem]'
+                    : 'lg:col-span-5 lg:sticky lg:top-[9.75rem] lg:h-[calc(100vh-11rem)] lg:min-h-[32rem]'
+                  } min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 flex flex-col ${cardClass}`}
                 >
                   <TabBar
                     idPrefix="tools"
@@ -1971,7 +2078,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {text.trim() ? (
                         <ReadingFormatControl
                           mode={readingMode}
-                          onChange={(mode) => { setReadingMode(mode); setDocTab('edit'); }}
+                          onChange={(mode) => { setReadingMode(mode); setDocTab((tab) => (tab === 'compare' ? tab : 'edit')); }}
                           darkMode={darkMode}
                           pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
                           onHelp={() => openGuide('reading')}
