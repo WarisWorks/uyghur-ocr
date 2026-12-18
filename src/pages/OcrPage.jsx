@@ -7,13 +7,13 @@ import {
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
   Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop, SquareDashedMousePointer,
-  Search,
+  Search, Rows3,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
-  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
@@ -40,6 +40,7 @@ import {
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
 import FindReplacePanel from '../components/FindReplacePanel';
+import { splitLines, lineAt, linkLines, textLineFor } from '../editing/lineLink';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from '../components/ReadingFormat';
@@ -365,6 +366,66 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     }, 60);
   };
   const findCaret = () => ({ page: activePage, at: textAreaRef.current?.selectionStart ?? 0 });
+
+  // ── Compare: lines of the text linked to the lines on the page ─────────
+  // The line boxes are where OCR found them on the cleaned page (the image
+  // it read), so the linked view shows that image.
+  const [compareLink, setCompareLink] = useState(true);
+  /** The OCR line highlighted on the page, or -1 (kept per page). */
+  const [activeLineState, setActiveLineState] = useState({ pageId: null, line: -1 });
+  const activeLine = activeLineState.pageId === page?.id ? activeLineState.line : -1;
+  const setActiveLine = (line) => setActiveLineState({ pageId: page?.id ?? null, line });
+  const [linkNotice, setLinkNotice] = useState(null);
+  /** Natural size of the cleaned page image, for placing the line boxes. */
+  const [linkImageSize, setLinkImageSize] = useState(null);
+  const linkScrollerRef = useRef(null);
+  const ocrLines = ocrResult?.lines;
+  const canLink = Boolean(preprocessInfo?.dataUrl && ocrLines?.length);
+  const textLines = useMemo(() => splitLines(text), [text]);
+  const lineLinks = useMemo(
+    () => (canLink ? linkLines(textLines, ocrLines) : []),
+    [canLink, textLines, ocrLines],
+  );
+  /** The caret moved in the text: highlight its line on the page. */
+  const onTextCaret = (event) => {
+    if (!canLink) return;
+    const at = event.currentTarget.selectionStart ?? 0;
+    const next = lineLinks[lineAt(textLines, at)] ?? -1;
+    if (next !== activeLine) setActiveLine(next);
+    setLinkNotice(null);
+  };
+  /** A line clicked on the page: select its text. */
+  const goToTextLine = (ocrIndex) => {
+    setActiveLine(ocrIndex);
+    const index = textLineFor(lineLinks, ocrIndex);
+    if (index < 0) {
+      setLinkNotice(lineLinkCopy.notInText);
+      return;
+    }
+    setLinkNotice(null);
+    const box = textAreaRef.current;
+    if (!box) return;
+    const { start, end } = textLines[index];
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(start, end);
+    box.blur();
+    box.focus({ preventScroll: true });
+    // Bring the line into view inside the text box, a third of the way down.
+    const lineHeight = parseFloat(getComputedStyle(box).lineHeight) || 28;
+    box.scrollTop = Math.max(0, index * lineHeight - box.clientHeight / 3);
+  };
+  // Keep the highlighted line in view in the image's own scroller (not the
+  // page, which must not jump while the reader types).
+  useEffect(() => {
+    const scroller = linkScrollerRef.current;
+    const box = activeLine >= 0 ? scroller?.querySelector(`[data-line="${activeLine}"]`) : null;
+    if (!scroller || !box) return;
+    const top = box.offsetTop;
+    const bottom = top + box.offsetHeight;
+    if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
+      scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3), behavior: 'smooth' });
+    }
+  }, [activeLine]);
 
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
@@ -1671,15 +1732,32 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   );
   const comparing = docView === 'compare' && !showBoxEditor;
   /** Compare: the page image, scrollable, with zoom and the processed view. */
+  /** Compare shows the cleaned page with its lines linked to the text. */
+  const linking = canLink && compareLink;
   const compareImage = (
     <figure className="min-w-0 order-first md:order-last md:sticky md:top-[10rem]" data-testid="compare-image">
       <figcaption className="mb-2 flex items-center justify-between gap-2 flex-wrap">
         <span className={`text-sm flex items-center gap-2 ${textClass}`}>
           <ImageIcon className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-          <T v={docTabs.original} />
+          <T v={linking ? ui.engineSees : docTabs.original} />
         </span>
         <span className="flex items-center gap-1.5">
-          {preprocessInfo && (
+          {canLink && (
+            <button
+              type="button"
+              onClick={() => setCompareLink(!compareLink)}
+              aria-pressed={compareLink}
+              data-testid="link-lines"
+              className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                compareLink ? 'bg-indigo-500 text-white' : iconButtonClass
+              }`}
+              title={t(lineLinkCopy.toggleTitle)}
+            >
+              <Rows3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <T v={lineLinkCopy.toggle} />
+            </button>
+          )}
+          {preprocessInfo && !linking && (
             <button
               type="button"
               onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
@@ -1697,19 +1775,58 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             onClick={() => setCompareZoom(!compareZoom)}
             aria-pressed={compareZoom}
             className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-500 text-white' : iconButtonClass}`}
-            title={compareZoom ? 'Fit the page to the column' : 'Zoom in to read small print'}
-            aria-label={compareZoom ? 'Zoom out' : 'Zoom in'}
+            title={t(compareZoom ? { ug: 'بەتنى ئىستونغا سىغدۇرۇش', en: 'Fit the page to the column' } : { ug: 'ئۇششاق خەتنى ئوقۇش ئۈچۈن چوڭايتىش', en: 'Zoom in to read small print' })}
+            aria-label={t(compareZoom ? { ug: 'كىچىكلىتىش', en: 'Zoom out' } : { ug: 'چوڭايتىش', en: 'Zoom in' })}
           >
             {compareZoom ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
           </button>
         </span>
       </figcaption>
       <div
-        className={`rounded-xl border overflow-auto overscroll-contain h-[50vh] md:h-[calc(100vh-17rem)] min-h-72 ${
+        ref={linkScrollerRef}
+        className={`relative rounded-xl border overflow-auto overscroll-contain h-[50vh] md:h-[calc(100vh-17rem)] min-h-72 ${
           darkMode ? 'bg-white/5 border-white/15' : 'bg-slate-100 border-slate-300'
         }`}
       >
-        {image ? (
+        {linking ? (
+          <div className={`relative ${compareZoom ? 'w-[200%]' : 'w-full'}`} data-testid="linked-page">
+            <img
+              src={preprocessInfo.dataUrl}
+              alt={t(ui.engineSees)}
+              onLoad={(e) => setLinkImageSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+              onClick={() => setCompareZoom(!compareZoom)}
+              className={`block w-full ${compareZoom ? 'cursor-zoom-out' : 'cursor-zoom-in'}`}
+            />
+            {linkImageSize?.width > 0 && ocrLines.map((line, i) => {
+              const { x0, y0, x1, y1 } = line.bbox;
+              const W = linkImageSize.width;
+              const H = linkImageSize.height;
+              const active = i === activeLine;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  tabIndex={-1}
+                  data-line={i}
+                  aria-label={fill(t(lineLinkCopy.line), { n: i + 1 })}
+                  title={t(lineLinkCopy.hint)}
+                  onClick={(e) => { e.stopPropagation(); goToTextLine(i); }}
+                  className={`absolute rounded-sm transition-colors ${
+                    active
+                      ? 'bg-indigo-500/25 ring-2 ring-indigo-500'
+                      : 'hover:bg-indigo-500/10 hover:ring-1 hover:ring-indigo-400/60'
+                  }`}
+                  style={{
+                    left: `${(Math.max(0, x0 - 4) / W) * 100}%`,
+                    top: `${(Math.max(0, y0 - 4) / H) * 100}%`,
+                    width: `${((x1 - x0 + 8) / W) * 100}%`,
+                    height: `${((y1 - y0 + 8) / H) * 100}%`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        ) : image ? (
           <img
             src={showPreprocessedPreview && preprocessInfo
               ? preprocessInfo.dataUrl
@@ -1738,6 +1855,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           </div>
         )}
       </div>
+      {linking && linkNotice && (
+        <p className="mt-2 text-xs text-amber-500" role="status"><T v={linkNotice} /></p>
+      )}
     </figure>
   );
   const boxEditor = showBoxEditor && ocrResult && preprocessInfo && (
@@ -2134,10 +2254,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
                           badge: imlaCheck.activePageIssues.length + unsure.length,
                           badgeTone: imlaCheck.activePageIssues.length ? 'red' : 'amber',
-                          title: 'The text with misspelled words and unsure readings marked',
+                          title: t({ ug: 'خاتا يېزىلغان ۋە ئىشەنچسىز ئوقۇلغان سۆزلەر بەلگىلەنگەن تېكىست', en: 'The text with misspelled words and unsure readings marked' }),
                         }] : []),
                         { id: 'original', icon: ImageIcon, ...docTabs.original },
-                        { id: 'compare', icon: Columns2, ...docTabs.compare, title: 'The page image beside the text, to read and fix at once' },
+                        { id: 'compare', icon: Columns2, ...docTabs.compare, title: t({ ug: 'بەت رەسىمى تېكىستنىڭ يېنىدا: ئوقۇپ تۇرۇپ تۈزىتىش ئۈچۈن', en: 'The page image beside the text, to read and fix at once' }) },
                       ]}
                     />
                     <div className="flex items-center gap-2 flex-wrap">
@@ -2234,6 +2354,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     ref={textAreaRef}
                     value={text}
                     onChange={(e) => setText(e.target.value, 'typing')}
+                    onSelect={comparing && linking ? onTextCaret : undefined}
                     placeholder={isMultiPage && !text ? fill(t(ui.notReadYet), { n: activePage + 1 }) : undefined}
                     className={`w-full ${comparing ? 'h-[60vh] md:h-[calc(100vh-19rem)]' : 'h-[55vh]'} min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"

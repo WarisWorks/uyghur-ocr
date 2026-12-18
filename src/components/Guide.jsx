@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   X, Upload, SlidersHorizontal, ScanText, PencilLine, SpellCheck, BookOpenText, Languages, FileDown,
   Sparkles, WifiOff, Lightbulb, ScanLine, Wand2, Newspaper, Feather, Undo, Redo, Undo2, ImagePlus,
-  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe, Search,
+  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe, Search, Rows3,
 } from 'lucide-react';
 import { T, useT } from '../i18n/language';
 
@@ -100,6 +100,7 @@ const SECTIONS = [
     en: 'See the text and the page',
     items: [
       { icon: Columns2, ug: '«سېلىشتۇرۇش»: بەت رەسىمى بىلەن تېكىست يانمۇيان چىقىدۇ؛ رەسىمگە قاراپ تۇرۇپ تېكىستنى تۈزىتەلەيسىز.', en: 'Compare puts the page image beside the text, so you can correct the text while looking at the page.' },
+      { icon: Rows3, ug: '«قۇرلارنى باغلاش»: سېلىشتۇرۇشتا تېكىستتىكى قۇرنى چەكسىڭىز، ئۇ بەتتە يورۇتۇلىدۇ؛ بەتتىكى قۇرنى چەكسىڭىز، تېكىستتە تاللىنىدۇ.', en: 'Link lines: in Compare, click a line of the text to light it up on the page, or click a line on the page to select it in the text.' },
       { icon: Highlighter, ug: '«خاتا سۆزلەر»: سېرىق سۆزلەر ئىشەنچسىز ئوقۇلغان، قىزىل سۆزلەر ئىملا خاتالىقى. سۆزنى چېكىپ تېكىستتىن تېپىڭ.', en: 'Flagged words: amber words were read with low confidence, red ones are misspelled. Click a word to find it in the text.' },
       { icon: Eye, ug: '«ئەسلى رەسىم»: يۈكلىگەن رەسىمنى چوڭ كۆرسىتىدۇ.', en: 'Original image shows the page you uploaded, large.' },
     ],
