@@ -6,8 +6,9 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon,
+  Image as ImageIcon, Check,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
@@ -42,6 +43,8 @@ import ScriptSwitch from '../components/ScriptSwitch';
 import ExportMenu from '../components/ExportMenu';
 import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
+import { createProgressTracker } from '../ocr/progress';
+import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
 
 /** Separator between pages in whole-document text exports. */
@@ -134,6 +137,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const [inputError, setInputError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
+  // The step being worked on while reading ('prepare', 'load', 'read', …).
+  const [progressPhase, setProgressPhase] = useState(null);
+  const reportProgress = useCallback((value, phase) => {
+    setProgress(value);
+    setProgressPhase(phase);
+  }, []);
   const [batch, setBatch] = useState(null); // {current, total} while reading every page
   const [copied, setCopied] = useState(false);
   const [language, setLanguage] = useState('uig');
@@ -567,6 +576,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
    * the WASM heap, not the image.
    */
   const recognizePage = async (index, { onProgress } = {}) => {
+    // One forward-only figure for the whole run (see ocr/progress.js).
+    const tracker = createProgressTracker(onProgress);
+    tracker.report('prepare', 0);
     const source = await ensurePageImage(index);
     if (!source) throw new Error('This page has no image to read.');
 
@@ -601,12 +613,13 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           // original image still goes to the engine.
           console.warn('Preprocessing failed, using original image:', err);
         }
+        tracker.report('prepare', 100);
 
         // 2. Recognize.
         let result = await recognize(ocrInput, {
           language,
           mode: segmentationMode,
-          onProgress,
+          onProgress: (percent, phase) => tracker.report(phase ?? 'read', percent),
           imageSize: info ? { width: info.width, height: info.height } : undefined,
           preprocessSteps: steps,
         });
@@ -614,7 +627,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         // 3. Safety net: if preprocessing left almost nothing to read, read the
         //    original photo as well and keep the better of the two.
         if (info && needsOriginalFallback(result)) {
-          const original = await recognize(source, { language, mode: segmentationMode, onProgress });
+          const original = await recognize(source, {
+            language,
+            mode: segmentationMode,
+            onProgress: (percent, phase) => tracker.report(phase === 'load' ? 'load' : 'retry', percent),
+          });
           if (betterResult(result, original) === 'original') {
             result = original;
             info = {
@@ -663,11 +680,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
     setIsProcessing(true);
     setProgress(0);
+    setProgressPhase('prepare');
     setAiError(null);
     setShowBoxEditor(false);
 
     try {
-      const updated = await recognizePage(index, { onProgress: setProgress });
+      const updated = await recognizePage(index, { onProgress: reportProgress });
       patchPage(index, { outcome: pageOutcome(updated?.text) });
       const docPages = pagesRef.current.map((p, i) => (i === index ? updated : p));
       saveToHistory(docPages);
@@ -698,11 +716,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       for (let index = 0; index < total; index++) {
         setBatch({ current: index + 1, total, index });
         setProgress(0);
+        setProgressPhase('prepare');
         // A page restored from history without its image keeps its text.
         const target = pagesRef.current[index];
         if (!target?.image && !target?.render) continue;
         try {
-          const updated = await recognizePage(index, { onProgress: setProgress });
+          const updated = await recognizePage(index, { onProgress: reportProgress });
           const outcome = pageOutcome(updated?.text);
           if (outcome === 'empty') empty.push(index + 1);
           patchPage(index, { outcome });
@@ -1030,23 +1049,40 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
           {/* Language Selector */}
           <div className="mb-6">
-            <div className="flex items-center gap-2 flex-wrap justify-center">
-              <Languages className="w-4 h-4 text-indigo-400" />
-              {languages.map((lang) => (
-                <button
-                  key={lang.code}
-                  onClick={() => setLanguage(lang.code)}
-                  className={`px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 ${
-                    language === lang.code
-                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25'
-                      : darkMode
-                        ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
-                  }`}
-                >
-                  <span className="uyghur-text">{lang.name}</span>
-                </button>
-              ))}
+            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label="Language of the text">
+              <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+              {languages.map((lang) => {
+                const active = language === lang.code;
+                return (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    onClick={() => setLanguage(lang.code)}
+                    aria-pressed={active}
+                    title={lang.nameEn}
+                    className={`relative min-h-11 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-1.5 transition-[color,transform] duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 ${darkMode ? 'focus-visible:ring-offset-black' : 'focus-visible:ring-offset-white'} ${
+                      active
+                        ? 'text-white'
+                        : darkMode
+                          ? 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-200 border border-white/10'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                    }`}
+                  >
+                    {/* The chosen language's pill glides to the new choice. */}
+                    {active && (
+                      <motion.span
+                        layoutId="language-pill"
+                        className="absolute inset-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20"
+                        transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
+                    <span className="relative uyghur-text">{lang.name}</span>
+                    <span className={`relative text-[11px] ${active ? 'text-white/80' : 'opacity-60'}`}>{lang.nameEn}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1117,17 +1153,25 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 {/* Image Tools */}
                 <div className="flex items-center justify-between">
                   <button
+                    type="button"
                     onClick={() => setShowImageTools(!showImageTools)}
-                    className={`px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-all ${
-                      darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    aria-expanded={showImageTools}
+                    className={`min-h-10 px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                      showImageTools
+                        ? 'bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/40'
+                        : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                     }`}
                   >
                     <Contrast className="w-4 h-4" />
                     <span>Image Tools</span>
                   </button>
                   <button
+                    type="button"
                     onClick={clearAll}
-                    className="p-2 bg-red-500/80 hover:bg-red-500 text-white rounded-lg transition-all"
+                    disabled={isProcessing}
+                    aria-label="Remove this file"
+                    title="Remove this file"
+                    className="p-2 bg-red-500/80 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1149,16 +1193,19 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {PRESETS.map((preset) => (
                           <button
                             key={preset}
+                            type="button"
                             onClick={() => setPreprocessPreset(preset)}
                             title={PRESET_LABELS[preset]?.hint}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                            aria-pressed={preprocessPreset === preset}
+                            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                               preprocessPreset === preset
-                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-white/20'
                                 : darkMode
                                   ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
                                   : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
                             }`}
                           >
+                            {preprocessPreset === preset && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                             {PRESET_LABELS[preset]?.label ?? preset}
                           </button>
                         ))}
@@ -1177,16 +1224,19 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {SEGMENTATION_MODES.map((mode) => (
                           <button
                             key={mode.id}
+                            type="button"
                             onClick={() => setSegmentationMode(mode.id)}
                             title={mode.hint}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                            aria-pressed={segmentationMode === mode.id}
+                            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                               segmentationMode === mode.id
-                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-white/20'
                                 : darkMode
                                   ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
                                   : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
                             }`}
                           >
+                            {segmentationMode === mode.id && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                             {mode.label}
                           </button>
                         ))}
@@ -1409,20 +1459,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </div>
                 )}
 
-                {/* Process Button */}
+                {/* While reading: the status pill (orb, step, one steady
+                    percentage). Otherwise the Extract text button(s). */}
+                {isProcessing ? (
+                  <ProcessingStatus
+                    phase={progressPhase}
+                    progress={batch ? ((batch.current - 1 + progress / 100) / batch.total) * 100 : progress}
+                    batch={batch}
+                    darkMode={darkMode}
+                  />
+                ) : (
                 <div className="flex justify-center gap-3 flex-wrap">
                   <button
                     onClick={() => (isMultiPage ? processAllPages() : processImage())}
-                    disabled={isProcessing || (!isMultiPage && !image)}
-                    className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white rounded-xl font-semibold flex items-center gap-3 transition-all duration-300 shadow-lg shadow-indigo-500/25 hover:scale-105 disabled:hover:scale-100"
+                    disabled={!isMultiPage && !image}
+                    className="min-h-14 px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold flex items-center gap-3 transition-[transform,box-shadow,background-color] duration-200 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 hover:shadow-indigo-500/40 active:translate-y-0 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
                   >
-                    {isProcessing ? (
-                      <>
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                        <span className="uyghur-text">تېكىست ئېلىنىۋاتىدۇ... {progress}%</span>
-                        {batch && <span className="text-xs opacity-80">({batch.current}/{batch.total})</span>}
-                      </>
-                    ) : (
                       <>
                         <FileText className="w-5 h-5" />
                         {isMultiPage ? (
@@ -1437,9 +1489,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           </>
                         )}
                       </>
-                    )}
                   </button>
-                  {isMultiPage && !isProcessing && (
+                  {isMultiPage && (
                     <button
                       onClick={processImage}
                       disabled={!image}
@@ -1456,19 +1507,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </button>
                   )}
                 </div>
-
-                {/* Progress Bar */}
-                {isProcessing && (
-                  <div className={`w-full rounded-full h-2 overflow-hidden ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
-                    <div
-                      className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-indigo-500 to-purple-500"
-                      style={{
-                        width: `${batch
-                          ? ((batch.current - 1 + progress / 100) / batch.total) * 100
-                          : progress}%`,
-                      }}
-                    />
-                  </div>
                 )}
               </div>
             )}

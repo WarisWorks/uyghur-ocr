@@ -56,25 +56,32 @@ let cached = null;
  * is iterating on the same image. The previous implementation created and
  * terminated a worker on every single run.
  *
+ * Progress is reported as `onProgress(percent, phase)`: `phase` is 'load'
+ * while the worker starts (and, the first time, downloads the language
+ * model), then whatever `holder.phase` says while text is being recognised
+ * ('read', or 'recover' while skipped lines are re-read).
+ *
  * @param {string} language
- * @param {(progress: number) => void} [onProgress]
+ * @param {(progress: number, phase: string) => void} [onProgress]
  */
 async function getWorker(language, onProgress) {
   if (cached && cached.language === language) {
     cached.onProgress = onProgress;
+    cached.phase = 'read';
     return cached.worker;
   }
   await terminateWorker();
 
-  const holder = { language, onProgress };
+  const holder = { language, onProgress, phase: 'read' };
   const worker = await createWorker(language, 1, {
     // Self-hosted asset paths when configured; otherwise tesseract.js's CDN
     // defaults. See assets.js for why this is configurable.
     ...assetPaths(),
     logger: (m) => {
-      if (m.status === 'recognizing text' && typeof holder.onProgress === 'function') {
-        holder.onProgress(Math.round(m.progress * 100));
-      }
+      if (typeof holder.onProgress !== 'function') return;
+      const percent = Math.round((m.progress ?? 0) * 100);
+      if (m.status === 'recognizing text') holder.onProgress(percent, holder.phase);
+      else if (/^(loading|initializ)/.test(m.status ?? '')) holder.onProgress(percent, 'load');
     },
     errorHandler: (err) => {
       console.error('Tesseract worker error:', err);
@@ -108,7 +115,8 @@ export async function terminateWorker() {
  * @param {object} options
  * @param {string} options.language              traineddata code, e.g. 'uig'
  * @param {string} [options.mode]                id from SEGMENTATION_MODES
- * @param {(progress: number) => void} [options.onProgress]
+ * @param {(progress: number, phase: string) => void} [options.onProgress]
+ *   percent of the current step, and the step: 'load', 'read' or 'recover'
  * @param {{width: number, height: number}} [options.imageSize]
  * @param {string[]} [options.preprocessSteps]
  * @param {boolean} [options.pdf]                also return a searchable-PDF byte array
@@ -142,6 +150,7 @@ export async function recognize(image, {
   // The searchable PDF Tesseract rendered above does not include recovered
   // lines, so recovery is skipped when the caller asked for it.
   if (recover && !pdf && RECOVERY_MODES.has(segmentation.id)) {
+    if (cached?.worker === worker) cached.phase = 'recover';
     data = await recoverMissedLines(worker, image, data, {
       restorePsm: segmentation.psm,
       pixels: await loadGray(image),
