@@ -47,7 +47,7 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`flex items-center gap-1 overflow-x-auto rounded-2xl p-1 ${
+      className={`flex flex-wrap items-stretch gap-1 rounded-2xl p-1 ${
         darkMode ? 'bg-black/40 border border-white/10' : 'bg-slate-100 border border-slate-200'
       } ${className}`}
     >
@@ -66,7 +66,7 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
             title={tab.title}
-            className={`relative shrink-0 min-h-10 px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-2 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+            className={`relative flex-1 min-w-fit min-h-14 px-3 py-2 rounded-xl font-medium flex items-center justify-center gap-2.5 whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
               active
                 ? 'text-white'
                 : darkMode ? 'text-gray-400 hover:text-gray-100 hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
@@ -80,9 +80,12 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
                 aria-hidden="true"
               />
             )}
-            {Icon && <Icon className="relative w-4 h-4" aria-hidden="true" />}
-            <span className="relative uyghur-text" lang="ug">{tab.ug}</span>
-            <span className={`relative text-xs ${active ? 'text-white/80' : 'opacity-70'}`} lang="en">{tab.en}</span>
+            {Icon && <Icon className="relative w-5 h-5 shrink-0" aria-hidden="true" />}
+            {/* Uyghur on top, English under it: tabs grow taller, not wider. */}
+            <span className="relative flex flex-col items-start leading-tight">
+              <span className="uyghur-text text-base" lang="ug">{tab.ug}</span>
+              <span className={`text-[11px] ${active ? 'text-white/80' : 'opacity-70'}`} lang="en" dir="ltr">{tab.en}</span>
+            </span>
             {tab.badge != null && tab.badge !== 0 && (
               <span
                 className={`relative min-w-5 h-5 px-1.5 rounded-full text-[11px] font-semibold leading-5 text-center tabular-nums ${tones[tab.badgeTone ?? 'indigo']}`}

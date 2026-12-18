@@ -9,6 +9,7 @@ import {
   Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
+import { docTabs, toolTabs, sourceBar } from '@/content/ocr';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
@@ -1575,8 +1576,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           title={isMultiPage ? 'Read every page again' : 'Read the page again (Ctrl+Enter), e.g. after changing the language or Image Tools'}
                         >
                           <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                          <span className="uyghur-text">{isMultiPage ? 'بارلىق بەتلەر' : 'قايتا ئوقۇش'}</span>
-                          <span className="text-xs opacity-70">{isMultiPage ? `All ${pages.length} pages` : 'Read again'}</span>
+                          <span className="uyghur-text">{isMultiPage ? sourceBar.allPages.ug : sourceBar.readAgain.ug}</span>
+                          <span className="text-xs opacity-70">{isMultiPage ? `All ${pages.length} pages` : sourceBar.readAgain.en}</span>
                         </button>
                         {isMultiPage && (
                           <button
@@ -1775,13 +1776,13 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       value={showBoxEditor ? 'edit' : docTab}
                       onChange={(id) => { setShowBoxEditor(false); setDocTab(id); }}
                       tabs={[
-                        { id: 'edit', icon: PencilLine, ug: formatted ? 'ئوقۇش نۇسخىسى' : 'تېكىست', en: formatted ? 'Reading copy' : 'Text' },
+                        { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
                         ...(imlaCheck.hasResults ? [{
-                          id: 'flagged', icon: SpellCheck, ug: 'خاتا سۆزلەر', en: 'Flagged',
+                          id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
                           badge: imlaCheck.activePageIssues.length, badgeTone: 'red',
                           title: 'The text with the words the spelling check flagged underlined',
                         }] : []),
-                        { id: 'original', icon: ImageIcon, ug: 'ئەسلى بەت', en: 'Original' },
+                        { id: 'original', icon: ImageIcon, ...docTabs.original },
                       ]}
                     />
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1919,7 +1920,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     quick offline check, reading format, and AI. */}
                 <div
                   data-testid="tools-pane"
-                  className={`lg:col-span-5 min-w-0 lg:sticky lg:top-[9.75rem] rounded-3xl border backdrop-blur-xl p-3 md:p-4 flex flex-col lg:max-h-[calc(100vh-11rem)] ${cardClass}`}
+                  className={`lg:col-span-5 min-w-0 lg:sticky lg:top-[9.75rem] rounded-3xl border backdrop-blur-xl p-3 md:p-4 flex flex-col lg:h-[calc(100vh-11rem)] lg:min-h-[32rem] ${cardClass}`}
                 >
                   <TabBar
                     idPrefix="tools"
@@ -1930,18 +1931,18 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     className="mb-3"
                     tabs={[
                       {
-                        id: 'spelling', icon: SpellCheck, ug: 'ئىملا', en: 'Spelling',
+                        id: 'spelling', icon: SpellCheck, ...toolTabs.spelling,
                         badge: imlaCheck.hasResults ? (imlaCheck.summary?.list?.length ?? null) : null,
                         badgeTone: imlaCheck.summary?.list?.length ? 'red' : 'green',
                         title: 'Check spelling with Imla (441,000-word dictionary, online)',
                       },
                       {
-                        id: 'quick', icon: Zap, ug: 'تېز تەكشۈرۈش', en: 'Quick check',
+                        id: 'quick', icon: Zap, ...toolTabs.quick,
                         badge: quickCount || null,
                         title: 'Instant check on this device, offline: likely recognition errors and clean-ups',
                       },
-                      { id: 'format', icon: BookOpenText, ug: 'فورمات', en: 'Format', badge: readingMode !== 'original' ? '✓' : null },
-                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ug: 'AI', en: 'AI', title: 'A second reading by an AI model' }] : []),
+                      { id: 'format', icon: BookOpenText, ...toolTabs.format, badge: readingMode !== 'original' ? '✓' : null, badgeTone: 'green' },
+                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: 'A second reading by an AI model' }] : []),
                     ]}
                   />
                   <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
