@@ -67,8 +67,14 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
     if (!word) return;
     setSelectedId(word.id);
     setDraft(word.text);
-    // Defer focus until the input has rendered with the new value.
-    requestAnimationFrame(() => inputRef.current?.select());
+    // Defer focus until the input has rendered with the new value. On a phone
+    // the page is wider than the screen, so bring the word's box into view.
+    requestAnimationFrame(() => {
+      inputRef.current?.select();
+      containerRef.current
+        ?.querySelector(`[data-word-id="${CSS.escape(String(word.id))}"]`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
   };
 
   /**
@@ -176,11 +182,14 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
         </div>
       </div>
 
-      {/* Image with the overlay */}
+      {/* Image with the overlay. On a phone it is twice the screen's width,
+          in a box that scrolls both ways, so word boxes are big enough to
+          tap; from 640px it fits the panel. */}
+      <div className="max-h-[70vh] overflow-auto overscroll-contain sm:max-h-none sm:overflow-visible" data-testid="word-editor-page">
       <div
         ref={containerRef}
         onClick={handleCanvasClick}
-        className={`relative w-full ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
+        className={`relative w-[200%] sm:w-full sm:max-h-[min(70vh,620px)] ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
         style={{
           // Match the image's own proportions rather than a fixed height, so a
           // wide page scan does not sit in a tall box surrounded by dead space.
@@ -188,7 +197,6 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
           aspectRatio: doc.imageSize.height > 0
             ? `${doc.imageSize.width} / ${doc.imageSize.height}`
             : '3 / 2',
-          maxHeight: 'min(70vh, 620px)',
           cursor: 'crosshair',
         }}
       >
@@ -210,6 +218,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
             return (
               <button
                 key={word.id}
+                data-word-id={word.id}
                 onClick={(event) => {
                   event.stopPropagation();
                   commitDraft();
@@ -237,6 +246,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
             );
           })
         ))}
+      </div>
       </div>
 
       {/* Editing row */}
@@ -312,13 +322,13 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
       </div>
 
       {/* Actions */}
-      <div className={`px-4 py-3 flex items-center justify-between gap-3 border-t ${
+      <div className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-t ${
         darkMode ? 'border-white/10 bg-black/20' : 'border-slate-200 bg-slate-50'
       }`}>
         <button
           onClick={() => { setDoc((d) => revertAll(d)); setSelectedId(null); }}
           disabled={counts.edited === 0}
-          className={`px-3 py-2 rounded-lg text-xs disabled:opacity-40 ${
+          className={`min-h-10 sm:min-h-0 whitespace-nowrap px-3 py-2 rounded-lg text-xs disabled:opacity-40 ${
             darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-300' : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
           }`}
         >
@@ -334,7 +344,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
               const committed = commitDraft();
               onApply(toText(committed), committed);
             }}
-            className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white"
+            className="min-h-10 whitespace-nowrap px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white"
           >
             <Check className="w-4 h-4" />
             <T v={copy.apply} />

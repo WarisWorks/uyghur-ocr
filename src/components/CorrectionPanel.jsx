@@ -183,7 +183,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                       {issue.type === 'unknown-word' && (
                         <button
                           onClick={() => acceptAsWord(issue)}
-                          className={`p-1.5 rounded-lg ${mutedClass} hover:text-green-400`}
+                          className={`p-2.5 sm:p-1.5 rounded-lg ${mutedClass} hover:text-green-400`}
                           title={t(copy.addWord)}
                           aria-label={t(copy.addWord)}
                         >
@@ -192,7 +192,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                       )}
                       <button
                         onClick={() => dismiss(issue)}
-                        className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
                         title={t(copy.ignore)}
                         aria-label={t(copy.ignore)}
                       >
@@ -247,7 +247,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
               <span className="flex items-center gap-1">
                 <button
                   onClick={() => downloadBlob(userDictionary.export(), 'uyghur-ocr-dictionary.txt', 'text/plain;charset=utf-8')}
-                  className={`p-1.5 rounded-lg ${mutedClass} hover:text-indigo-400`}
+                  className={`p-2.5 sm:p-1.5 rounded-lg ${mutedClass} hover:text-indigo-400`}
                   title={t(copy.download)}
                   aria-label={t(copy.download)}
                 >
@@ -257,7 +257,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                   onClick={() => {
                     if (window.confirm(t(copy.forgetConfirm))) userDictionary.clear();
                   }}
-                  className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
+                  className={`p-2.5 sm:p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
                   title={t(copy.forget)}
                   aria-label={t(copy.forget)}
                 >

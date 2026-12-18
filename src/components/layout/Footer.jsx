@@ -34,7 +34,7 @@ export default function Footer({ darkMode }) {
           </a>
         ))}
       </div>
-      <nav aria-label={t(NETWORK)} className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
+      <nav aria-label={t(NETWORK)} className="mt-5 flex flex-wrap justify-center items-center gap-x-1 gap-y-1 text-sm text-slate-500 [&>a]:px-2 [&>a]:py-2.5 [&>a]:rounded-lg [&>strong]:px-2">
         <T v={NETWORK} as="strong" />
         <a href="https://www.idirak.com/">Idirak</a>
         <a href="https://www.idirak.com/projects">Projects</a>

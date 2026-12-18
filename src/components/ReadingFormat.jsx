@@ -236,7 +236,7 @@ export function ReadingPreview({
                 onClick={() => { setPanel('edit'); setTimeout(() => copyAreaRef.current?.focus(), 0); }}
                 aria-pressed={editingCopy}
                 data-testid="reading-view-edit"
-                className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
+                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
                 title={t(RL.editTextTitle)}
               >
                 <PencilLine className="w-3.5 h-3.5" />
@@ -248,7 +248,7 @@ export function ReadingPreview({
                 aria-pressed={editBreaks}
                 disabled={view.edited}
                 data-testid="reading-view-breaks"
-                className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${editBreaks ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
+                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${editBreaks ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
                 title={t(view.edited ? RL.breaksOff : RL.breaksTitle)}
               >
                 <SeparatorHorizontal className="w-3.5 h-3.5" />
@@ -257,14 +257,14 @@ export function ReadingPreview({
             </span>
           )}
           {overrideCount > 0 && !view.edited && (
-            <button type="button" onClick={onResetBreaks} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
+            <button type="button" onClick={onResetBreaks} className={`min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg ${chipClass}`}>
               <T v={withN(RL.reset, overrideCount)} />
             </button>
           )}
           <button
             type="button"
             onClick={copyText}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${copied ? 'bg-green-500/20 text-green-400' : chipClass}`}
+            className={`min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${copied ? 'bg-green-500/20 text-green-400' : chipClass}`}
           >
             {copied ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <T v={copied ? RL.copied : RL.copy} />
@@ -273,7 +273,7 @@ export function ReadingPreview({
             <button
               type="button"
               onClick={onEdit}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
+              className={`min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
               title={t(RL.editOcrTitle)}
             >
               <PencilLine className="w-3.5 h-3.5" /> <T v={RL.editOcr} />
@@ -282,7 +282,7 @@ export function ReadingPreview({
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-1.5 rounded-lg flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white"
+            className="min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white"
           >
             <Undo2 className="w-3.5 h-3.5" /> <T v={RL.back} />
           </button>
@@ -304,7 +304,7 @@ export function ReadingPreview({
           </span>
           <span className="flex items-center gap-2">
             {view.stale && (
-              <button type="button" onClick={onKeepCopy} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
+              <button type="button" onClick={onKeepCopy} className={`min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg ${chipClass}`}>
                 <T v={RL.keep} />
               </button>
             )}
@@ -315,7 +315,7 @@ export function ReadingPreview({
                   onDiscardCopy();
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
+              className={`min-h-9 sm:min-h-0 px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <T v={view.stale ? RL.rebuild : RL.discard} />

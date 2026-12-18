@@ -443,7 +443,7 @@ export default function ImlaSpellPanel({
                         onClick={() => learnWord(group)}
                         title={t(copy.learn)}
                         aria-label={t(copy.learn)}
-                        className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
                       >
                         <BookPlus className="w-4 h-4" />
                       </button>
@@ -452,7 +452,7 @@ export default function ImlaSpellPanel({
                         onClick={() => ignoreWord(group)}
                         title={t(copy.ignore)}
                         aria-label={t(copy.ignore)}
-                        className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
                       >
                         <EyeOff className="w-4 h-4" />
                       </button>

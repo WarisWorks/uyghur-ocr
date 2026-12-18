@@ -1567,7 +1567,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </span>
                       <button
                         onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
-                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                        className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg transition-all ${
                           showPreprocessedPreview
                             ? 'bg-indigo-500 text-white'
                             : darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-white hover:bg-slate-200 border border-slate-200'
@@ -1647,10 +1647,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               type="button"
               onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
               aria-pressed={showPreprocessedPreview}
-              className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+              className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                 showPreprocessedPreview ? 'bg-indigo-500 text-white' : iconButtonClass
               }`}
-              title="Show what the OCR engine read (the cleaned-up image)"
+              title={t(ui.engineSees)}
             >
               <T v={showPreprocessedPreview ? ui.showOriginal : ui.showProcessed} />
             </button>

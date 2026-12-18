@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, FileText, FileDown, FileType, Hash, Database, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '../i18n/language';
 import { exportMenu as copy, fill } from '../content/ocr';
@@ -11,6 +12,20 @@ import { exportMenu as copy, fill } from '../content/ocr';
  * menu opens below it. Each item runs asynchronously (PDF pages are encoded,
  * line crops are cut) and shows its own spinner while it does.
  */
+/** Phone width: the menu becomes a sheet along the bottom of the screen. */
+const PHONE = '(max-width: 639px)';
+function useIsPhone() {
+  return useSyncExternalStore(
+    (listener) => {
+      const query = window.matchMedia(PHONE);
+      query.addEventListener('change', listener);
+      return () => query.removeEventListener('change', listener);
+    },
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  );
+}
+
 export default function ExportMenu({
   darkMode, onText, onDocx, onMarkdown, onPdf, onGroundTruth, canGroundTruth, pageCount,
   onFormattedText, formattedLabel,
@@ -20,11 +35,13 @@ export default function ExportMenu({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(null);
   const ref = useRef(null);
+  const menuRef = useRef(null);
+  const isPhone = useIsPhone();
 
   useEffect(() => {
     if (!open) return undefined;
     const close = (event) => {
-      if (!ref.current?.contains(event.target)) setOpen(false);
+      if (!ref.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false);
     };
     const onKey = (event) => { if (event.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', close);
@@ -95,23 +112,14 @@ export default function ExportMenu({
 
   const buttonClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600';
 
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        onClick={() => setOpen(!open)}
-        className={`p-2.5 rounded-xl transition-all ${open ? 'bg-indigo-500 text-white' : buttonClass}`}
-        title={t(copy.download)}
-        aria-label={t(copy.download)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-      >
-        <Download className="w-4 h-4" />
-      </button>
-
-      {open && (
+  // On a phone the menu is a sheet along the bottom of the screen, rendered
+  // into the body (a blurred card would otherwise hold a fixed element); from
+  // 640px it drops down from the button.
+  const menu = (
         <div
+          ref={menuRef}
           role="menu"
-          className={`absolute z-30 mt-2 right-0 rtl:right-auto rtl:left-0 w-64 rounded-xl border p-1.5 shadow-2xl ${
+          className={`fixed inset-x-3 bottom-3 z-[60] max-h-[70dvh] overflow-y-auto sm:overflow-visible sm:max-h-none sm:absolute sm:inset-x-auto sm:bottom-auto sm:mt-2 sm:right-0 sm:rtl:right-auto sm:rtl:left-0 sm:w-64 rounded-2xl sm:rounded-xl border p-1.5 shadow-2xl ${
             darkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-200'
           }`}
         >
@@ -121,7 +129,7 @@ export default function ExportMenu({
               role="menuitem"
               disabled={disabled || busy !== null}
               onClick={() => run(id, action)}
-              className={`w-full flex items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-all disabled:opacity-50 ${
+              className={`w-full flex items-start gap-3 rounded-lg px-3 py-3 sm:py-2.5 text-start transition-all disabled:opacity-50 ${
                 darkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50'
               }`}
             >
@@ -135,6 +143,28 @@ export default function ExportMenu({
             </button>
           ))}
         </div>
+  );
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen(!open)}
+        className={`p-2.5 rounded-xl transition-all ${open ? 'bg-indigo-500 text-white' : buttonClass}`}
+        title={t(copy.download)}
+        aria-label={t(copy.download)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <Download className="w-4 h-4" />
+      </button>
+
+      {open && !isPhone && menu}
+      {open && isPhone && createPortal(
+        <>
+          <div className="fixed inset-0 z-50 bg-black/50" aria-hidden="true" />
+          {menu}
+        </>,
+        document.body,
       )}
     </div>
   );
