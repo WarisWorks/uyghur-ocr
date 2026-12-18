@@ -6,6 +6,7 @@ import {
 import { T, useT } from '../i18n/language';
 import { scannerCopy as copy, fill } from '../content/ocr';
 import { findPage } from '../preprocess/perspective';
+import { useDialogFocus } from './ui/useDialogFocus';
 
 /** Longest edge of a captured page: plenty for OCR, light on a phone's memory. */
 const CAPTURE_EDGE = 2400;
@@ -31,6 +32,8 @@ export default function BookScanner({ onDone, onClose }) {
   const streamRef = useRef(null);
   const detectCanvasRef = useRef(null);
   const inputRef = useRef(null);
+  const dialogRef = useRef(null);
+  useDialogFocus(dialogRef, { initial: '[data-testid=scanner-shutter]' });
   const [mode, setMode] = useState('starting'); // starting | live | fallback
   const [shots, setShots] = useState([]);
   const [retakeIndex, setRetakeIndex] = useState(null);
@@ -175,8 +178,8 @@ export default function BookScanner({ onDone, onClose }) {
   const takeLabel = retakeIndex !== null ? fill(t(copy.retakeHint), { n: retakeIndex + 1 }) : t(copy.capture);
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] bg-black text-white flex flex-col" role="dialog" aria-modal="true" aria-labelledby="scanner-title" data-testid="book-scanner">
-      <header className="flex items-center justify-between gap-3 px-4 py-3">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[70] bg-black text-white flex flex-col focus:outline-none" role="dialog" aria-modal="true" aria-labelledby="scanner-title" data-testid="book-scanner">
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
         <h2 id="scanner-title" className="font-semibold flex items-center gap-2">
           <Camera className="w-5 h-5 text-indigo-300" aria-hidden="true" />
           <T v={copy.title} />
@@ -184,7 +187,7 @@ export default function BookScanner({ onDone, onClose }) {
         <button type="button" onClick={close} className="min-h-11 min-w-11 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center" aria-label={t(copy.close)} title={t(copy.close)}>
           <X className="w-5 h-5" />
         </button>
-      </header>
+      </div>
 
       {/* The camera, or the fallback. */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden">
@@ -257,7 +260,7 @@ export default function BookScanner({ onDone, onClose }) {
       )}
 
       {/* Shutter and Done. */}
-      <footer className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] grid grid-cols-3 items-center gap-3">
+      <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] grid grid-cols-3 items-center gap-3">
         <span className="text-[11px] text-white/60 leading-snug"><T v={copy.straightenNote} /></span>
         <span className="flex flex-col items-center gap-1">
           <button
@@ -292,7 +295,7 @@ export default function BookScanner({ onDone, onClose }) {
             {fill(t(copy.done), { n: shots.length })}
           </button>
         </span>
-      </footer>
+      </div>
     </div>,
     document.body,
   );

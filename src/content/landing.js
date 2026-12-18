@@ -9,10 +9,12 @@
  */
 
 export const header = {
+  /** The first Tab stop on every page: past the header to the content. */
+  skip: { ug: 'مەزمۇنغا ئۆتۈش', en: 'Skip to content' },
   /** Link to the OCR tool, in the header on both pages. */
   ocrLink: { ug: 'تېكىست ئېلىش', en: 'OCR' },
   /** Screen-reader label of the logo, which links home. */
-  homeLink: { ug: 'باش بەت', en: 'Uyghur OCR — home' },
+  homeLink: { ug: 'باش بەت', en: 'home' },
   guide: { ug: 'قوللانما', en: 'Guide' },
   guideTitle: { ug: 'Uyghur OCR نى قانداق ئىشلىتىش', en: 'How to use Uyghur OCR' },
   offline: { ug: 'تورسىز', en: 'Offline' },

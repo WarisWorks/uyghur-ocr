@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useDialogFocus } from '../ui/useDialogFocus';
 import { textClass } from '../../ui/theme';
 import { shortcuts } from '../../content/ocr';
 import { T, useT } from '../../i18n/language';
@@ -6,15 +8,19 @@ import { T, useT } from '../../i18n/language';
 /** The keyboard shortcuts dialog, opened from the header or with "?". */
 export default function ShortcutsModal({ darkMode, onClose }) {
   const t = useT();
+  const ref = useRef(null);
+  useDialogFocus(ref);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div
+        ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
         // Never taller than the screen: the title and close button stay in
         // place and the list scrolls (the bilingual rows wrap on phones).
-        className={`w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
+        className={`w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl p-6 focus:outline-none ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4 shrink-0">

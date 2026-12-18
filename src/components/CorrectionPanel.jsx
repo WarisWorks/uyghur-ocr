@@ -74,7 +74,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
   if (!hasAnything && dictionarySize === 0 && !embedded) return null;
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const chipClass = darkMode
     ? 'bg-white/5 hover:bg-white/10 border-white/10'
     : 'bg-white hover:bg-slate-100 border-slate-200';
@@ -149,7 +149,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                   <T v={copy.applyAll} />
                 </button>
               </div>
-              <T v={copy.encodingSafe} as="p" className={`mt-2 text-[11px] ${mutedClass} opacity-70`} />
+              <T v={copy.encodingSafe} as="p" className={`mt-2 text-[11px] ${mutedClass}`} />
             </div>
           )}
 
@@ -171,7 +171,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className={`text-sm uyghur-text ${textClass}`} dir="auto">
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400">
+                        <span className={`px-1.5 py-0.5 rounded ${darkMode ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-900'}`}>
                           {issue.original}
                         </span>
                       </div>
@@ -228,7 +228,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
             </div>
           )}
 
-          <T v={copy.starterNote} as="p" className={`text-[11px] ${mutedClass} opacity-70`} />
+          <T v={copy.starterNote} as="p" className={`text-[11px] ${mutedClass}`} />
 
           {/* Personal dictionary: what has been learned, and the controls to
               inspect or forget it. Words only, kept in this browser. */}

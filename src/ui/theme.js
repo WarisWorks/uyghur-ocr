@@ -9,7 +9,7 @@ export const cardClass = (darkMode) => (darkMode
   : 'bg-white/80 border-slate-200 shadow-lg');
 
 export const textClass = (darkMode) => (darkMode ? 'text-white' : 'text-slate-800');
-export const textMutedClass = (darkMode) => (darkMode ? 'text-gray-400' : 'text-slate-500');
+export const textMutedClass = (darkMode) => (darkMode ? 'text-gray-400' : 'text-slate-600');
 
 /** A visible keyboard focus ring that does not show on mouse clicks. */
 export const focusRing = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2';

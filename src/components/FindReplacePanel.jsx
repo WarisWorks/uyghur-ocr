@@ -89,7 +89,7 @@ export default function FindReplacePanel({
   const field = `w-full min-h-11 sm:min-h-10 rounded-xl px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
     darkMode ? 'bg-black/40 text-white border border-white/10 placeholder:text-gray-500' : 'bg-white text-slate-900 border border-slate-200 placeholder:text-slate-400'
   }`;
-  const muted = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const muted = darkMode ? 'text-gray-400' : 'text-slate-600';
   const chip = darkMode ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white' : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-800';
   const segment = (active) => `min-h-9 px-3 rounded-lg text-xs font-medium transition-colors ${
     active ? 'bg-indigo-600 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
@@ -179,7 +179,7 @@ export default function FindReplacePanel({
       </div>
 
       {notice && <p className="text-xs text-emerald-500" role="status">{notice}</p>}
-      <T v={copy.hint} as="p" className={`text-[11px] ${muted} opacity-80`} />
+      <T v={copy.hint} as="p" className={`text-[11px] ${muted}`} />
     </div>
   );
 }

@@ -98,7 +98,7 @@ const OPTIONS = MODES.map((m) => ({
  */
 export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHelp }) {
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const active = mode !== 'original';
 
   return (
@@ -199,7 +199,7 @@ export function ReadingPreview({
   const editBreaks = panel === 'breaks' && !view.edited;
   const editingCopy = !editBreaks && Boolean(onEditCopy);
 
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const chipClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-300' : 'bg-white hover:bg-slate-100 border border-slate-200 text-slate-700';
 
@@ -236,7 +236,7 @@ export function ReadingPreview({
                 onClick={() => { setPanel('edit'); setTimeout(() => copyAreaRef.current?.focus(), 0); }}
                 aria-pressed={editingCopy}
                 data-testid="reading-view-edit"
-                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
+                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-600 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
                 title={t(RL.editTextTitle)}
               >
                 <PencilLine className="w-3.5 h-3.5" />
@@ -248,7 +248,7 @@ export function ReadingPreview({
                 aria-pressed={editBreaks}
                 disabled={view.edited}
                 data-testid="reading-view-breaks"
-                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${editBreaks ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
+                className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-md flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${editBreaks ? 'bg-indigo-600 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
                 title={t(view.edited ? RL.breaksOff : RL.breaksTitle)}
               >
                 <SeparatorHorizontal className="w-3.5 h-3.5" />
@@ -434,9 +434,9 @@ export function ReadingPreview({
                     data-break={piece.id}
                     className={`inline-flex items-center justify-center align-middle mx-0.5 w-5 h-5 rounded text-[11px] leading-none font-sans focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                       unsure
-                        ? 'bg-amber-500/25 text-amber-400 ring-1 ring-amber-500/50'
+                        ? (darkMode ? 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-500/50' : 'bg-amber-100 text-amber-900 ring-1 ring-amber-400')
                         : piece.overridden
-                          ? 'bg-indigo-500 text-white'
+                          ? 'bg-indigo-600 text-white'
                           : darkMode ? 'bg-white/10 text-gray-300 hover:bg-white/20' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
                     }`}
                   >

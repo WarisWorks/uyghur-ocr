@@ -229,7 +229,7 @@ export default function ImlaSpellPanel({
 
   const [aboutBefore, aboutAfter] = t(copy.about).split('{link}');
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const cardClass = darkMode ? 'bg-white/5' : 'bg-white border border-slate-200';
   const chipClass = darkMode
     ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
@@ -302,7 +302,7 @@ export default function ImlaSpellPanel({
               type="button"
               onClick={runCheck}
               disabled={disabled || !hasText}
-              className={`rounded-lg font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`rounded-lg font-medium bg-emerald-700 hover:bg-emerald-600 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 prominent && !hasResults ? 'min-h-11 px-5 py-2.5 text-sm shadow-lg shadow-emerald-600/25' : 'px-3 py-1.5 text-xs'
               }`}
             >
@@ -448,7 +448,7 @@ export default function ImlaSpellPanel({
                         onClick={() => learnWord(group)}
                         title={t(copy.learn)}
                         aria-label={t(copy.learn)}
-                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-600'}`}
                       >
                         <BookPlus className="w-4 h-4" />
                       </button>
@@ -457,7 +457,7 @@ export default function ImlaSpellPanel({
                         onClick={() => ignoreWord(group)}
                         title={t(copy.ignore)}
                         aria-label={t(copy.ignore)}
-                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-600'}`}
                       >
                         <EyeOff className="w-4 h-4" />
                       </button>
@@ -478,7 +478,7 @@ export default function ImlaSpellPanel({
             </button>
           )}
 
-          <p className={`text-[11px] ${mutedClass} opacity-70 flex items-center gap-1 flex-wrap`}>
+          <p className={`text-[11px] ${mutedClass} flex items-center gap-1 flex-wrap`}>
             <T v={copy.footer} />
             <a href={IMLA_SITE_URL} target="_blank" rel="noopener noreferrer" className="underline inline-flex items-center gap-0.5">
               imla.idirak.com <ExternalLink className="w-3 h-3" />

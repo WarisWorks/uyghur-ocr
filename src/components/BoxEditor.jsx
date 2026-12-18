@@ -126,7 +126,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
   };
 
   const textClass = darkMode ? 'text-white' : 'text-slate-900';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const panelClass = darkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-200';
 
   if (!doc.hasGeometry) {
@@ -309,7 +309,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
                 {t(copy.clickAny)}{' '}
                 <button
                   onClick={() => select(uncertain[0])}
-                  className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                  className={`underline underline-offset-2 ${darkMode ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-800'}`}
                 >
                   {fill(t(copy.startUncertain), { n: uncertain.length, words: plural(uncertain.length, 'word') })}
                 </button>

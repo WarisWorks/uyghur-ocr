@@ -17,6 +17,7 @@ import {
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { useGlide } from '@/components/ui/useGlide';
+import { DialogPanel } from '@/components/ui/useDialogFocus';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
@@ -1459,7 +1460,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     : 'bg-white/80 border-slate-200 shadow-lg';
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const iconButtonClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600';
   // Full-size buttons for the edit bar: a visible border and room to tap.
   const editButtonBase = 'min-h-11 px-4 py-2.5 rounded-xl border text-sm font-medium flex items-center gap-2 transition-all active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
@@ -1502,7 +1503,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   className="hidden"
                 />
                 {inputError && (
-                  <p className="px-6 pb-6 -mt-2 text-xs text-red-400 flex items-center justify-center gap-2">
+                  <p className={`px-6 pb-6 -mt-2 text-xs ${darkMode ? 'text-red-400' : 'text-red-700'} flex items-center justify-center gap-2`}>
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     {inputError}
                   </p>
@@ -1543,7 +1544,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     ? fill(t(jobsCopy.summary), { read: job.readCount, pages: job.pageCount, reviewed: job.reviewedCount })
                     : t(jobsCopy.summaryOne)}
                 </span>
-                <span className={`block text-[11px] ${textMutedClass} opacity-80`}>
+                <span className={`block text-[11px] ${textMutedClass}`}>
                   {fill(t(jobsCopy.savedAgo), { time: new Date(job.updatedAt).toLocaleString(uiLang === 'ug' ? 'ug' : 'en') })}
                 </span>
               </span>
@@ -1576,7 +1577,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     aria-expanded={showImageTools}
                     className={`min-h-10 px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                       showImageTools
-                        ? 'bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/40'
+                        ? (darkMode ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/40' : 'bg-indigo-100 text-indigo-800 ring-1 ring-indigo-300')
                         : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                     }`}
                   >
@@ -1603,7 +1604,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <Wand2 className="w-4 h-4" /> <T v={ui.enhance} />
-                        <T v={presetHints[preprocessPreset]} className="text-xs opacity-60" />
+                        <T v={presetHints[preprocessPreset]} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {PRESETS.map((preset) => (
@@ -1633,7 +1634,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <Crop className="w-4 h-4" aria-hidden="true" />
                         <T v={straightenCopy.label} />
-                        <T v={straightenCopy.hint} className="text-xs opacity-60" />
+                        <T v={straightenCopy.hint} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2" role="group" aria-label={t(straightenCopy.label)}>
                         {[true, false].map((value) => (
@@ -1662,7 +1663,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <SlidersHorizontal className="w-4 h-4" /> <T v={ui.layout} />
-                        <T v={layoutHints[segmentationMode]} className="text-xs opacity-60" />
+                        <T v={layoutHints[segmentationMode]} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {SEGMENTATION_MODES.map((mode) => (
@@ -1689,10 +1690,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-brightness" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <Sun className="w-4 h-4" /> <T v={ui.brightness} />: <span dir="ltr">{imageAdjustments.brightness}%</span>
                         </label>
                         <input
+                          id="adjust-brightness"
                           type="range"
                           min="50"
                           max="150"
@@ -1702,10 +1704,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         />
                       </div>
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-contrast" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <Contrast className="w-4 h-4" /> <T v={ui.contrast} />: <span dir="ltr">{imageAdjustments.contrast}%</span>
                         </label>
                         <input
+                          id="adjust-contrast"
                           type="range"
                           min="50"
                           max="150"
@@ -1715,10 +1718,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         />
                       </div>
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-rotation" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <RotateCcw className="w-4 h-4" /> <T v={ui.rotation} />: <span dir="ltr">{imageAdjustments.rotation}°</span>
                         </label>
                         <input
+                          id="adjust-rotation"
                           type="range"
                           min="0"
                           max="360"
@@ -1857,7 +1861,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     />
                   ) : (
                     <div className={`h-[240px] rounded-xl flex flex-col items-center justify-center gap-2 text-xs ${
-                      darkMode ? 'bg-white/5 text-gray-500' : 'bg-slate-100 text-slate-500'
+                      darkMode ? 'bg-white/5 text-gray-400' : 'bg-slate-100 text-slate-600'
                     }`}>
                       {page?.render ? (
                         <>
@@ -1902,7 +1906,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
                         className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg transition-all ${
                           showPreprocessedPreview
-                            ? 'bg-indigo-500 text-white'
+                            ? 'bg-indigo-600 text-white'
                             : darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-white hover:bg-slate-200 border border-slate-200'
                         }`}
                       >
@@ -1910,7 +1914,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </button>
                     </div>
                     <details className="mt-2">
-                      <summary className="cursor-pointer opacity-70 hover:opacity-100">
+                      <summary className="cursor-pointer hover:underline">
                         <T v={{ ug: fill(ui.stepsApplied.ug, { n: preprocessInfo.steps.length }), en: fill(ui.stepsApplied.en, { n: preprocessInfo.steps.length }) }} />
                       </summary>
                       <ul className="mt-1.5 space-y-0.5 ltr:pl-4 rtl:pr-4 list-disc opacity-80">
@@ -1986,7 +1990,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               aria-pressed={compareLink}
               data-testid="link-lines"
               className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                compareLink ? 'bg-indigo-500 text-white' : iconButtonClass
+                compareLink ? 'bg-indigo-600 text-white' : iconButtonClass
               }`}
               title={t(lineLinkCopy.toggleTitle)}
             >
@@ -2000,7 +2004,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
               aria-pressed={showPreprocessedPreview}
               className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                showPreprocessedPreview ? 'bg-indigo-500 text-white' : iconButtonClass
+                showPreprocessedPreview ? 'bg-indigo-600 text-white' : iconButtonClass
               }`}
               title={t(ui.engineSees)}
             >
@@ -2011,7 +2015,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             type="button"
             onClick={() => setCompareZoom(!compareZoom)}
             aria-pressed={compareZoom}
-            className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-500 text-white' : iconButtonClass}`}
+            className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-600 text-white' : iconButtonClass}`}
             title={t(compareZoom ? { ug: 'بەتنى ئىستونغا سىغدۇرۇش', en: 'Fit the page to the column' } : { ug: 'ئۇششاق خەتنى ئوقۇش ئۈچۈن چوڭايتىش', en: 'Zoom in to read small print' })}
             aria-label={t(compareZoom ? { ug: 'كىچىكلىتىش', en: 'Zoom out' } : { ug: 'چوڭايتىش', en: 'Zoom in' })}
           >
@@ -2158,11 +2162,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
                   {/* Sending the image off the device is worth stating plainly,
                       once, at the point of decision. */}
-                  <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70 flex items-center justify-between gap-3 flex-wrap`}>
+                  <p className={`mt-2 text-[11px] ${textMutedClass} flex items-center justify-between gap-3 flex-wrap`}>
                     <span>{fill(t(aiCopy.sends), { name: aiAvailability.label })}</span>
                     {aiQuota?.limit != null && (
                       <span
-                        className={aiQuota.remaining === 0 ? 'text-amber-400' : ''}
+                        className={aiQuota.remaining === 0 ? (darkMode ? 'text-amber-300' : 'text-amber-800') : ''}
                         title={fill(t(aiCopy.resets), { time: new Date(aiQuota.resetAt).toLocaleString() })}
                       >
                         {fill(t(aiCopy.quota), { left: aiQuota.remaining, limit: aiQuota.limit })}
@@ -2171,7 +2175,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </p>
 
                   {aiError && (
-                    <p className="mt-2 text-xs text-red-400 flex items-center gap-2">
+                    <p className={`mt-2 text-xs ${darkMode ? 'text-red-400' : 'text-red-700'} flex items-center gap-2`}>
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       {t(aiError)}
                     </p>
@@ -2183,7 +2187,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     <>
       {/* Main Content */}
       <main
-        className={`flex-1 ${hasResult ? 'py-5 md:py-6' : 'py-8 md:py-10'} px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
+        id="content"
+        tabIndex={-1}
+        className={`flex-1 focus:outline-none ${hasResult ? 'py-5 md:py-6' : 'py-8 md:py-10'} px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
       >
         <div className={`${hasResult ? 'max-w-[1600px]' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
           {/* Section Header */}
@@ -2196,7 +2202,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             {!hasResult && (
               <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
                 <T v={ui.pick} />
-                <T v={ui.pasteHint} className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400" />
+                <T v={ui.pasteHint} className={`text-xs px-2 py-0.5 rounded-full ${darkMode ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-800'}`} />
               </p>
             )}
           </div>
@@ -2379,7 +2385,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {confidence !== null && confidence !== undefined && (
                         <>
                           <span>•</span>
-                          <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
+                          <span className={darkMode
+                            ? (confidence > 80 ? 'text-green-400' : confidence > 60 ? 'text-yellow-400' : 'text-red-400')
+                            : (confidence > 80 ? 'text-green-700' : confidence > 60 ? 'text-amber-700' : 'text-red-700')}>
                             <T v={{ ug: fill(ui.confidence.ug, { n: confidence }), en: fill(ui.confidence.en, { n: confidence }) }} />
                           </span>
                         </>
@@ -2387,7 +2395,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {aiResult && (
                         <>
                           <span>•</span>
-                          <span className="text-indigo-400 flex items-center gap-1">
+                          <span className={`flex items-center gap-1 ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>
                             <Sparkle className="w-3 h-3" />
                             {aiResult.sourceLabel}
                           </span>
@@ -2397,7 +2405,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         <>
                           <span>•</span>
                           <span
-                            className={saveState === 'error' ? 'text-amber-500' : 'text-emerald-500/90'}
+                            className={saveState === 'error' ? (darkMode ? 'text-amber-400' : 'text-amber-700') : (darkMode ? 'text-emerald-400' : 'text-emerald-700')}
                             data-testid="save-state"
                             role={saveState === 'error' ? 'alert' : undefined}
                           >
@@ -2434,7 +2442,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onClick={speakText}
                     className={`p-2.5 rounded-xl transition-all ${
                       isSpeaking
-                        ? 'bg-indigo-500 text-white'
+                        ? 'bg-indigo-600 text-white'
                         : iconButtonClass
                     }`}
                     title={t(ui.speak)}
@@ -2512,7 +2520,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     />
                     <div className="flex items-center gap-2 flex-wrap">
                       {isEdited && (
-                        <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
+                        <span className={`px-2.5 py-1 rounded-full text-xs ${darkMode ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-900'}`} data-testid="edited-badge">
                           <T v={ui.edited} />
                         </span>
                       )}
@@ -2523,7 +2531,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           aria-pressed={Boolean(page?.reviewed)}
                           data-testid="mark-reviewed"
                           className={page?.reviewed
-                            ? `${editButtonBase} border-emerald-500 bg-emerald-600 text-white`
+                            ? `${editButtonBase} border-emerald-600 bg-emerald-700 text-white`
                             : editButtonClass}
                           title={t(jobsCopy.reviewedTitle)}
                         >
@@ -2640,7 +2648,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {imlaCheck.hasResults ? (
                           <span className="flex items-center gap-2">
                             <span className="w-6 border-b-2 border-dotted border-red-400" aria-hidden="true" />
-                            <span className="tabular-nums font-semibold text-red-400">{imlaCheck.activePageIssues.length}</span>
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-red-400' : 'text-red-700'}`}>{imlaCheck.activePageIssues.length}</span>
                             <T v={flaggedLegend.spelling} />
                           </span>
                         ) : (
@@ -2651,12 +2659,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {unsure.length > 0 && (
                           <span className="flex items-center gap-2" title={`Words the engine read with under ${UNSURE_BELOW}% confidence`}>
                             <span className="w-6 border-b-2 border-dotted border-amber-400" aria-hidden="true" />
-                            <span className="tabular-nums font-semibold text-amber-400">{unsure.length}</span>
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>{unsure.length}</span>
                             <T v={flaggedLegend.unsure} />
                           </span>
                         )}
                         {unsure.length > 0 && (
-                          <span className="flex items-center gap-2 opacity-80">
+                          <span className="flex items-center gap-2">
                             <T v={flaggedLegend.unsureHint} />
                           </span>
                         )}
@@ -2791,19 +2799,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       {/* History Modal */}
       {showHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowHistory(false)}>
-          <div
-            className={`w-full max-w-2xl max-h-[80vh] rounded-2xl p-6 overflow-hidden ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
+          <DialogPanel
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="history-title"
+            className={`w-full max-w-2xl focus:outline-none max-h-[80vh] rounded-2xl p-6 overflow-hidden ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <h3 className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
+              <h3 id="history-title" className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
                 <History className="w-5 h-5 text-indigo-400" />
                 <T v={ui.historyTitle} />
               </h3>
               <div className="flex gap-2">
                 <button
                   onClick={() => historyImportRef.current?.click()}
-                  className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                  className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}
                   title={t(ui.historyImport)}
                   aria-label={t(ui.historyImport)}
                 >
@@ -2820,7 +2831,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <>
                     <button
                       onClick={exportHistoryFile}
-                      className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                      className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}
                       title={t(ui.historyExport)}
                       aria-label={t(ui.historyExport)}
                     >
@@ -2839,6 +2850,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 <button
                   onClick={() => setShowHistory(false)}
                   className={`p-2 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
+                  aria-label={t(ui.close)}
+                  title={t(ui.close)}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2881,7 +2894,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 ))
               )}
             </div>
-          </div>
+          </DialogPanel>
         </div>
       )}
 

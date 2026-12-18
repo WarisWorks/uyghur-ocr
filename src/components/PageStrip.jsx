@@ -30,7 +30,7 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
 
   return (
     <div className="space-y-2">
-      <div className={`flex items-center justify-between gap-x-3 gap-y-1 flex-wrap text-xs ${darkMode ? 'text-gray-400' : 'text-slate-500'}`}>
+      <div className={`flex items-center justify-between gap-x-3 gap-y-1 flex-wrap text-xs ${darkMode ? 'text-gray-400' : 'text-slate-600'}`}>
         <span className="flex items-center gap-1.5">
           <FileText className="w-3.5 h-3.5 text-indigo-400" />
           {fill(t(copy.pages), { n: pages.length })}
@@ -38,10 +38,10 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
         <span className="flex items-center gap-x-3 gap-y-1 flex-wrap">
           <span>
             {fill(t(copy.done), { n: done, total: pages.length })}
-            {unread > 0 && <span className="text-amber-400"> · {fill(t(copy.noText), { n: unread })}</span>}
+            {unread > 0 && <span className={darkMode ? 'text-amber-300' : 'text-amber-800'}> · {fill(t(copy.noText), { n: unread })}</span>}
           </span>
           {reviewed > 0 && (
-            <span className="text-emerald-500" data-testid="reviewed-count">
+            <span className={darkMode ? 'text-emerald-400' : 'text-emerald-700'} data-testid="reviewed-count">
               {fill(t(jobsCopy.reviewedCount), { n: reviewed, total: pages.length })}
             </span>
           )}

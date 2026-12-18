@@ -132,7 +132,7 @@ export function FluidDropdown({
   const panelClass = darkMode ? 'border-neutral-800 bg-neutral-900' : 'border-slate-200 bg-white';
   const highlightClass = darkMode ? 'bg-neutral-800' : 'bg-indigo-50';
   const dividerClass = darkMode ? 'border-neutral-700' : 'border-slate-200';
-  const mutedClass = darkMode ? 'text-neutral-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-neutral-400' : 'text-slate-600';
 
   return (
     <>
@@ -191,7 +191,14 @@ export function FluidDropdown({
                     const isSelected = option.id === selected?.id;
                     const isLit = option.id === highlightedId;
                     return (
-                      <li key={option.id} role="presentation" className="animate-rise-in" style={{ animationDelay: `${index * STAGGER_MS}ms` }}>
+                      <li
+                        key={option.id}
+                        role="presentation"
+                        // A divider is drawn as this item's lower border: a
+                        // separator element is not allowed inside a listbox.
+                        className={`animate-rise-in ${option.dividerAfter ? `pb-1.5 mb-1.5 border-b ${dividerClass}` : ''}`}
+                        style={{ animationDelay: `${index * STAGGER_MS}ms` }}
+                      >
                         <div
                           id={optionId(option.id)}
                           role="option"
@@ -218,9 +225,6 @@ export function FluidDropdown({
                             <Check className="relative w-4 h-4 mt-0.5 shrink-0 text-indigo-400" aria-hidden="true" />
                           )}
                         </div>
-                        {option.dividerAfter && (
-                          <div className={`mx-3 my-1.5 border-t ${dividerClass}`} role="separator" />
-                        )}
                       </li>
                     );
                   })}

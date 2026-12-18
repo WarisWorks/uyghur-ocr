@@ -30,7 +30,8 @@ export default function Header({
           <Link
             to={ROUTES.home}
             className={`flex items-center gap-3 rounded-xl ${focusRing} focus-visible:ring-offset-0`}
-            aria-label={t(copy.homeLink)}
+            // The visible name first, so voice control ("click Uyghur OCR") finds it.
+            aria-label={`Uyghur OCR — ${t(copy.homeLink)}`}
           >
             <span className="w-10 h-10 shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
               <Sparkles className="w-5 h-5 text-white" aria-hidden="true" />

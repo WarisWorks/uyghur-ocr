@@ -247,7 +247,7 @@ function BeforeAfter({ darkMode, card, muted }) {
               role="img"
               aria-label={`${t(example.placeholder)}: ${t(example.imageAlt)}`}
               className={`h-44 m-3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 text-center px-3 ${
-                darkMode ? 'border-white/15 text-gray-500' : 'border-slate-300 text-slate-400'
+                darkMode ? 'border-white/15 text-gray-400' : 'border-slate-300 text-slate-600'
               }`}
             >
               <ImageIcon className="w-7 h-7" aria-hidden="true" />

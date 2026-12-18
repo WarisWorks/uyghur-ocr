@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useDialogFocus } from './ui/useDialogFocus';
 import {
   X, Upload, SlidersHorizontal, ScanText, PencilLine, SpellCheck, BookOpenText, Languages, FileDown,
   Sparkles, WifiOff, Lightbulb, ScanLine, Wand2, Newspaper, Feather, Undo, Redo, Undo2, ImagePlus,
@@ -209,6 +210,7 @@ const SAMPLE_CLASS = 'uyghur-text mt-3 whitespace-pre-wrap rounded-lg p-3 text-s
 export default function Guide({ section, darkMode, onClose, onSection }) {
   const t = useT();
   const panelRef = useRef(null);
+  useDialogFocus(panelRef);
 
   // Jump to the asked-for section, and close on Escape.
   useEffect(() => {
@@ -242,7 +244,7 @@ export default function Guide({ section, darkMode, onClose, onSection }) {
       aria-labelledby="guide-title"
       className={`fixed inset-0 z-50 overflow-y-auto overscroll-contain focus:outline-none ${darkMode ? 'bg-slate-950' : 'bg-slate-50'}`}
     >
-      <header className={`sticky top-0 z-10 border-b backdrop-blur ${darkMode ? 'bg-slate-950/90 border-white/10' : 'bg-slate-50/90 border-slate-200'}`}>
+      <div className={`sticky top-0 z-10 border-b backdrop-blur ${darkMode ? 'bg-slate-950/90 border-white/10' : 'bg-slate-50/90 border-slate-200'}`}>
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <h2 id="guide-title" className={`flex items-center gap-2.5 ${text}`}>
             <BookOpenText className="w-6 h-6 text-indigo-400" />
@@ -257,9 +259,9 @@ export default function Guide({ section, darkMode, onClose, onSection }) {
             <T v={GUIDE.close} />
           </button>
         </div>
-      </header>
+      </div>
 
-      <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+      <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
         {/* Quick start */}
         <section aria-labelledby="guide-start" className={`rounded-2xl border p-5 ${card}`}>
           <h3 id="guide-start" className={`mb-4 ${text}`}>
@@ -268,7 +270,7 @@ export default function Guide({ section, darkMode, onClose, onSection }) {
           <ol className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {QUICK_START.map((step, i) => (
               <li key={step.en} className={`relative rounded-xl border p-3 text-center ${darkMode ? 'border-white/10 bg-black/20' : 'border-slate-200 bg-slate-50'}`}>
-                <span className="absolute top-2 start-2 w-6 h-6 rounded-full bg-indigo-500 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                <span className="absolute top-2 start-2 w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
                 <step.icon className="w-7 h-7 mx-auto mb-2 text-indigo-400" aria-hidden="true" />
                 <T v={step} className={`block text-sm font-semibold ${text}`} />
               </li>
@@ -365,7 +367,7 @@ export default function Guide({ section, darkMode, onClose, onSection }) {
             <T v={GUIDE.go} />
           </button>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

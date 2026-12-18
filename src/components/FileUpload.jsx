@@ -68,7 +68,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
           </p>
           <p className={cn(
             "relative z-20 mt-2 font-sans text-sm",
-            darkMode ? "text-neutral-400" : "text-neutral-500"
+            darkMode ? "text-neutral-400" : "text-neutral-600"
           )}>
             <T v={{ ug: 'PNG، JPG، WebP، PDF • كۆپ بەت • Ctrl+V بىلەن چاپلاش', en: 'PNG, JPG, WebP, PDF • multiple pages • Ctrl+V to paste' }} />
           </p>

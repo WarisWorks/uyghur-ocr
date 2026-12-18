@@ -5,7 +5,7 @@ import { useDocumentMeta } from './routing/documentMeta';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import HomePage from './pages/HomePage';
-import { loading as loadingCopy } from './content/landing';
+import { loading as loadingCopy, header as headerCopy } from './content/landing';
 import { T } from './i18n/language';
 
 // The OCR page carries the engine (tesseract.js), pdf.js and the lexicon, so
@@ -132,6 +132,19 @@ function App() {
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-300 ${bgClass}`}>
+      {/* Hidden until focused: the first Tab offers to jump past the header. */}
+      <a
+        href="#content"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById('content');
+          target?.focus();
+          target?.scrollIntoView({ block: 'start' });
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-indigo-700 focus:text-white focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        <T v={headerCopy.skip} />
+      </a>
       {isHome ? (
         <HomePage darkMode={darkMode} header={header} />
       ) : (
@@ -139,7 +152,7 @@ function App() {
           {header}
           <Suspense
             fallback={(
-              <main className={`flex-1 flex flex-col items-center justify-center gap-2 py-24 ${darkMode ? 'text-gray-400' : 'text-slate-500'}`} aria-busy="true">
+              <main className={`flex-1 flex flex-col items-center justify-center gap-2 py-24 ${darkMode ? 'text-gray-400' : 'text-slate-600'}`} aria-busy="true">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-400" aria-hidden="true" />
                 <T v={loadingCopy} />
               </main>

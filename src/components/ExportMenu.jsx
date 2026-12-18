@@ -36,6 +36,7 @@ export default function ExportMenu({
   const [busy, setBusy] = useState(null);
   const ref = useRef(null);
   const menuRef = useRef(null);
+  const buttonRef = useRef(null);
   const isPhone = useIsPhone();
 
   useEffect(() => {
@@ -43,7 +44,26 @@ export default function ExportMenu({
     const close = (event) => {
       if (!ref.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false);
     };
-    const onKey = (event) => { if (event.key === 'Escape') setOpen(false); };
+    // Menu keys: arrows move between the items, Home/End jump to the ends,
+    // Escape and Tab close it (Escape hands focus back to the button).
+    const onKey = (event) => {
+      const items = [...(menuRef.current?.querySelectorAll('[role=menuitem]:not([disabled])') ?? [])];
+      const index = items.indexOf(document.activeElement);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      } else if (event.key === 'Tab') {
+        setOpen(false);
+      } else if (items.length && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
+      }
+    };
+    // Focus the first item when the menu opens.
+    requestAnimationFrame(() => menuRef.current?.querySelector('[role=menuitem]:not([disabled])')?.focus());
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -127,6 +147,7 @@ export default function ExportMenu({
             <button
               key={id}
               role="menuitem"
+              tabIndex={-1}
               disabled={disabled || busy !== null}
               onClick={() => run(id, action)}
               className={`w-full flex items-start gap-3 rounded-lg px-3 py-3 sm:py-2.5 text-start transition-all disabled:opacity-50 ${
@@ -138,7 +159,7 @@ export default function ExportMenu({
                 : <Icon className="w-4 h-4 mt-0.5 text-indigo-400 shrink-0" />}
               <span className="min-w-0">
                 <span lang={lang} className={`block text-sm ${lang === 'ug' ? 'uyghur-text' : ''} ${darkMode ? 'text-white' : 'text-slate-800'}`}>{label}</span>
-                <span lang={lang} className={`block text-[11px] ${darkMode ? 'text-gray-500' : 'text-slate-500'}`}>{hint}</span>
+                <span lang={lang} className={`block text-[11px] ${darkMode ? 'text-gray-400' : 'text-slate-600'}`}>{hint}</span>
               </span>
             </button>
           ))}
@@ -148,8 +169,9 @@ export default function ExportMenu({
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={buttonRef}
         onClick={() => setOpen(!open)}
-        className={`p-2.5 rounded-xl transition-all ${open ? 'bg-indigo-500 text-white' : buttonClass}`}
+        className={`p-2.5 rounded-xl transition-all ${open ? 'bg-indigo-600 text-white' : buttonClass}`}
         title={t(copy.download)}
         aria-label={t(copy.download)}
         aria-haspopup="menu"
