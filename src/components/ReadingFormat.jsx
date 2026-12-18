@@ -148,12 +148,24 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHe
 }
 
 const DECISION_LABEL = {
-  space: 'joined with a space',
-  word: 'joined into one word (line-end hyphen removed)',
-  hyphen: 'joined, hyphen kept',
-  line: 'kept as a line break',
-  paragraph: 'kept as a paragraph break',
+  space: { ug: 'بوشلۇق بىلەن ئۇلاندى', en: 'joined with a space' },
+  word: { ug: 'بىر سۆزگە ئۇلاندى (قۇر ئاخىرىدىكى سىزىقچە ئېلىندى)', en: 'joined into one word (line-end hyphen removed)' },
+  hyphen: { ug: 'ئۇلاندى، سىزىقچە قالدى', en: 'joined, hyphen kept' },
+  line: { ug: 'قۇر ئۈزۈلۈشى ساقلاندى', en: 'kept as a line break' },
+  paragraph: { ug: 'ئابزاس ئۈزۈلۈشى ساقلاندى', en: 'kept as a paragraph break' },
 };
+const BREAK_LABEL = {
+  ug: '{n}-قۇر ئاخىرى: {decision}{mine}. بېسىلسا: {next}.',
+  en: 'Line end {n}: {decision}{mine}. Press to {next}.',
+};
+const YOUR_CHOICE = { ug: ' (سىزنىڭ تاللىشىڭىز)', en: ' (your choice)' };
+const COPY_LABEL = {
+  edit: { ug: '{mode} ئوقۇش نۇسخىسىنى تەھرىرلەش', en: 'Edit the {mode} reading copy' },
+  edited: { ug: '{mode} ئوقۇش نۇسخىسى، تەھرىرلەنگەن', en: '{mode} reading copy, edited' },
+  plain: { ug: '{mode} ئوقۇش نۇسخىسى', en: '{mode} reading copy' },
+};
+const REMOVED_HYPHEN = { ug: 'ئېلىنغان قۇر ئاخىرى سىزىقچىسى', en: 'removed line-end hyphen' };
+const fillAll = (text, values) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
 const SEPARATOR = { space: ' ', word: '', hyphen: '', line: '\n', paragraph: '\n\n' };
 const JOINED = new Set(['space', 'word', 'hyphen']);
 
@@ -208,7 +220,7 @@ export function ReadingPreview({
     <div data-testid="reading-preview">
       <div className={`mb-3 flex items-center justify-between gap-2 flex-wrap text-xs ${mutedClass}`}>
         <span>
-          <strong className={textClass}><T v={{ ug: READING_LABELS_UG[result.mode] ?? modeLabel, en: modeLabel }} /></strong>{' '}
+          <strong className={textClass}><T v={modeLabel} /></strong>{' '}
           <T v={RL.readingCopy} />
           {!result.changed && !view.edited && <> <T v={RL.nothing} /></>}
         </span>
@@ -318,7 +330,7 @@ export function ReadingPreview({
             type="button"
             onClick={() => setShowReview(!showReview)}
             aria-expanded={showReview}
-            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left ${mutedClass}`}
+            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-start ${mutedClass}`}
           >
             <span className="flex items-center gap-2">
               {needsLook > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />}
@@ -327,12 +339,12 @@ export function ReadingPreview({
             {showReview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
           {showReview && (
-            <ul className={`px-3 pb-2 space-y-1 ${mutedClass}`} dir="ltr">
+            <ul className={`px-3 pb-2 space-y-1 ${mutedClass}`}>
               {notes.map((note, i) => (
                 <li key={i} className="flex gap-2">
                   <span className={note.attention ? 'text-amber-500' : 'text-indigo-400'}>•</span>
                   <span>
-                    {note.message}
+                    <T v={note.message} />
                     {note.quote && (
                       <> <bdi className={`uyghur-text px-1 rounded ${darkMode ? 'bg-black/30' : 'bg-slate-100'} ${textClass}`}>{note.quote}</bdi></>
                     )}
@@ -359,7 +371,7 @@ export function ReadingPreview({
             dir="auto"
             lang="ug"
             spellCheck={false}
-            aria-label={`Edit the ${modeLabel} reading copy`}
+            aria-label={fillAll(t(COPY_LABEL.edit), { mode: t(modeLabel) })}
             data-testid="reading-copy-editor"
             className={`w-full h-[55vh] min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text [unicode-bidi:plaintext] ${textClass}`}
           />
@@ -380,7 +392,7 @@ export function ReadingPreview({
             lang="ug"
             className={`uyghur-text leading-relaxed text-lg whitespace-pre-wrap [unicode-bidi:plaintext] ${textClass}`}
             data-testid="reading-text"
-            aria-label={`${modeLabel} reading copy, edited`}
+            aria-label={fillAll(t(COPY_LABEL.edited), { mode: t(modeLabel) })}
           >
             {view.text}
           </div>
@@ -390,7 +402,7 @@ export function ReadingPreview({
           lang="ug"
           className={`uyghur-text leading-relaxed text-lg whitespace-pre-wrap [unicode-bidi:plaintext] ${textClass}`}
           data-testid="reading-text"
-          aria-label={`${modeLabel} reading copy`}
+          aria-label={fillAll(t(COPY_LABEL.plain), { mode: t(modeLabel) })}
         >
           {result.pieces.map((piece) => {
             if (piece.type === 'line') {
@@ -398,14 +410,19 @@ export function ReadingPreview({
                 <span key={`l${piece.index}`}>
                   {piece.text}
                   {editBreaks && piece.droppedHyphen && (
-                    <span className="line-through opacity-50" aria-label="removed line-end hyphen">{piece.droppedHyphen}</span>
+                    <span className="line-through opacity-50" aria-label={t(REMOVED_HYPHEN)}>{piece.droppedHyphen}</span>
                   )}
                 </span>
               );
             }
             const joined = JOINED.has(piece.decision);
             const unsure = piece.reason === 'split-unsure' && !piece.overridden;
-            const label = `Line end ${piece.from + 1}: ${DECISION_LABEL[piece.decision]}${piece.overridden ? ' (your choice)' : ''}. Press to ${describeNext(piece)}.`;
+            const label = fillAll(t(BREAK_LABEL), {
+              n: piece.from + 1,
+              decision: t(DECISION_LABEL[piece.decision]),
+              mine: piece.overridden ? t(YOUR_CHOICE) : '',
+              next: t(describeNext(piece)),
+            });
             return (
               <span key={`b${piece.id}`}>
                 {editBreaks && (
@@ -439,37 +456,50 @@ export function ReadingPreview({
 
 function describeNext(piece) {
   const next = nextOverride(piece);
-  if (next === 'join-word') return 'join into one word without the hyphen';
-  if (next === 'join-hyphen') return 'join keeping the hyphen';
-  if (next === 'join') return 'join the lines';
-  return 'keep the original line break';
+  if (next === 'join-word') return { ug: 'سىزىقچىنى ئېلىپ بىر سۆزگە ئۇلاش', en: 'join into one word without the hyphen' };
+  if (next === 'join-hyphen') return { ug: 'سىزىقچىنى قالدۇرۇپ ئۇلاش', en: 'join keeping the hyphen' };
+  if (next === 'join') return { ug: 'قۇرلارنى ئۇلاش', en: 'join the lines' };
+  return { ug: 'ئەسلى قۇر ئۈزۈلۈشىنى ساقلاش', en: 'keep the original line break' };
 }
 
 /** Plain-language notes for what the formatter did and what it left alone. */
-function reviewNotes(result) {
+export function reviewNotes(result) {
   const notes = [];
   for (const item of result.review) {
     switch (item.kind) {
       case 'columns':
-        notes.push({ message: `Read as ${item.text} columns, ${result.direction === 'rtl' ? 'right' : 'left'} column first, top to bottom within each.` });
+        notes.push({
+          message: result.direction === 'rtl'
+            ? { ug: `${item.text} ئىستون دەپ ئوقۇلدى: ئوڭ ئىستون ئاۋۋال، ھەر ئىستون ئۈستىدىن ئاستىغا.`, en: `Read as ${item.text} columns, right column first, top to bottom within each.` }
+            : { ug: `${item.text} ئىستون دەپ ئوقۇلدى: سول ئىستون ئاۋۋال، ھەر ئىستون ئۈستىدىن ئاستىغا.`, en: `Read as ${item.text} columns, left column first, top to bottom within each.` },
+        });
         break;
       case 'columns-unsure':
-        notes.push({ attention: true, message: 'The page may have columns or side-by-side verse, but not clearly, so the original reading order was kept.' });
+        notes.push({ attention: true, message: { ug: 'بەتتە ئىستون ياكى يانمۇيان شېئىر بولۇشى مۇمكىن، ئەمما ئېنىق ئەمەس، شۇڭا ئەسلى ئوقۇش تەرتىپى ساقلاندى.', en: 'The page may have columns or side-by-side verse, but not clearly, so the original reading order was kept.' } });
         break;
       case 'no-layout':
-        notes.push({ message: 'This text has no line boxes (or no longer matches them line for line), so Auto keeps the original lines. Choose Article / Story or Poem to format it.' });
+        notes.push({ message: { ug: 'بۇ تېكىستنىڭ قۇر ئورۇنلىرى يوق (ياكى ئۇلارغا قۇرمۇقۇر ماس كەلمەيدۇ)، شۇڭا «ئاپتوماتىك» ئەسلى قۇرلارنى ساقلايدۇ. فورماتلاش ئۈچۈن «ماقالە / ھېكايە» ياكى «شېئىر» نى تاللاڭ.', en: 'This text has no line boxes (or no longer matches them line for line), so Auto keeps the original lines. Choose Article / Story or Poem to format it.' } });
         break;
       case 'unsure-block':
-        notes.push({ attention: true, message: `Lines ${item.lines[0] + 1}–${item.lines[item.lines.length - 1] + 1} are not clearly prose or verse, so they were kept as they are.` });
+        notes.push({ attention: true, message: {
+          ug: `${item.lines[0] + 1}–${item.lines[item.lines.length - 1] + 1}-قۇرلارنىڭ نەسىر ياكى شېئىر ئىكەنلىكى ئېنىق ئەمەس، شۇڭا ئۆز پېتى قالدى.`,
+          en: `Lines ${item.lines[0] + 1}–${item.lines[item.lines.length - 1] + 1} are not clearly prose or verse, so they were kept as they are.`,
+        } });
         break;
       case 'split-word':
-        notes.push({ attention: true, message: 'Possible split word, kept on two lines:', quote: item.text });
+        notes.push({ attention: true, message: { ug: 'بۆلۈنگەن سۆز بولۇشى مۇمكىن، ئىككى قۇردا قالدى:', en: 'Possible split word, kept on two lines:' }, quote: item.text });
         break;
       case 'isolated':
-        notes.push({ attention: true, message: `Stray mark or number kept on its own line (line ${item.lines[0] + 1}):`, quote: item.text });
+        notes.push({ attention: true, message: {
+          ug: `ئارتۇقچە بەلگە ياكى سان ئايرىم قۇردا قالدى (${item.lines[0] + 1}-قۇر):`,
+          en: `Stray mark or number kept on its own line (line ${item.lines[0] + 1}):`,
+        }, quote: item.text });
         break;
       case 'stray-mark':
-        notes.push({ attention: true, message: `Stray mark left in place (line ${item.lines[0] + 1}):`, quote: item.text });
+        notes.push({ attention: true, message: {
+          ug: `ئارتۇقچە بەلگە ئورنىدا قالدى (${item.lines[0] + 1}-قۇر):`,
+          en: `Stray mark left in place (line ${item.lines[0] + 1}):`,
+        }, quote: item.text });
         break;
       default:
         break;

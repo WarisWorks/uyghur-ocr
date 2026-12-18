@@ -108,7 +108,6 @@ function makePage(fields) {
   };
 }
 
-const READING_MODE_NAMES = { auto: 'Auto', prose: 'Article / Story', poem: 'Poem' };
 
 /** "1–7, 9, 12" from a sorted list of page numbers. */
 function pageList(numbers) {
@@ -2176,7 +2175,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   onDiscardCopy={() => setCopyEdit(null)}
                   onKeepCopy={() => setCopyEdit(keepCopy(copyEdit, formatted.text))}
                   darkMode={darkMode}
-                  modeLabel={READING_MODE_NAMES[readingMode]}
+                  modeLabel={readingModeNames[readingMode]}
                   onBack={() => setReadingMode('original')}
                   onEdit={() => {
                     setReadingMode('original');
