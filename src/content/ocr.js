@@ -11,6 +11,7 @@ export const docTabs = {
   readingCopy: { ug: 'ئوقۇش نۇسخىسى', en: 'Reading copy' },
   flagged: { ug: 'خاتا سۆزلەر', en: 'Flagged words' },
   original: { ug: 'ئەسلى رەسىم', en: 'Original image' },
+  compare: { ug: 'سېلىشتۇرۇش', en: 'Compare' },
 };
 
 /** Tabs of the tools pane, in the order of the work. */
