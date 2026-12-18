@@ -23,7 +23,12 @@ const SOURCE_LABELS = {
 function errorMessage(caught) {
   if (!(caught instanceof ImlaError)) return copy.failed;
   if (caught.message.startsWith('Could not reach')) return copy.unreachable;
-  return caught.message;
+  // The service answered but not with results (down, or refusing): say so
+  // in the interface language, with its status for anyone reporting it.
+  if (caught.status) {
+    return { ug: fill(copy.serviceDown.ug, { status: caught.status }), en: fill(copy.serviceDown.en, { status: caught.status }) };
+  }
+  return copy.failed;
 }
 
 function useDictionaryVersion() {

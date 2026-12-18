@@ -236,6 +236,7 @@ export const imla = {
   checking: { ug: '{done} / {total} سۆز تەكشۈرۈلۈۋاتىدۇ…', en: 'Checking {done} / {total} words…' },
   failed: { ug: 'ئىملا تەكشۈرۈش مەغلۇپ بولدى. قايتا سىناڭ.', en: 'The spelling check failed. Please try again.' },
   unreachable: { ug: 'ئىملا مۇلازىمىتىگە ئۇلانغىلى بولمىدى. تور ئۇلىنىشىنى تەكشۈرۈپ قايتا سىناڭ.', en: 'Could not reach the Imla spelling service. Check your connection and try again.' },
+  serviceDown: { ug: 'ئىملا مۇلازىمىتى ھازىر ئىشلىمەيۋاتىدۇ ({status}). «تېز تەكشۈرۈش» تورسىزمۇ ئىشلەيدۇ؛ ئىملانى كېيىن قايتا سىناڭ.', en: 'The Imla spelling service is not working right now ({status}). Quick check still works offline; try Imla again later.' },
   noneInDocument: { ug: 'ھۆججەتتە ئىملا خاتالىقى تېپىلمىدى.', en: 'No spelling mistakes found in the document.' },
   noneOnPage: { ug: 'بۇ بەتتە ئىملا خاتالىقى تېپىلمىدى.', en: 'No spelling mistakes found on this page.' },
   found: { ug: '{n} خاتا سۆز ({count} قېتىم)', en: '{n} misspelled {words} ({count} {times})' },
@@ -418,4 +419,16 @@ export const findCopy = {
     ug: 'OCR تېكىستىدىن ئىزدەيدۇ. بىر خاتالىق كۆپ بەتتە تەكرارلانسا، ھەممىسىنى بىراقلا تۈزىتىڭ.',
     en: 'Searches the OCR text. When the same mistake repeats on many pages, fix it everywhere at once.',
   },
+};
+
+/** Compare: lines of the text linked to the page. */
+export const lineLinkCopy = {
+  toggle: { ug: 'قۇرلارنى باغلاش', en: 'Link lines' },
+  toggleTitle: {
+    ug: 'تازىلانغان بەتتە قۇرلارنى كۆرسىتىش: تېكىستتىكى قۇرنى چەكسىڭىز بەتتە، بەتتىكى قۇرنى چەكسىڭىز تېكىستتە كۆرۈنىدۇ',
+    en: 'Show the lines on the cleaned page: click a line in the text to see it on the page, or a line on the page to find it in the text',
+  },
+  hint: { ug: 'قۇرنى چېكىپ تېكىستتىن تېپىڭ', en: 'Click a line to find it in the text' },
+  line: { ug: '{n}-قۇر', en: 'Line {n}' },
+  notInText: { ug: 'بۇ قۇر تېكىستتە تېپىلمىدى (ئۆچۈرۈلگەن ياكى كۆپ ئۆزگەرتىلگەن بولۇشى مۇمكىن).', en: 'This line was not found in the text (it may have been deleted or changed a lot).' },
 };
