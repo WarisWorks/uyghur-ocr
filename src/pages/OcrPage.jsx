@@ -14,7 +14,9 @@ import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
-import { recognize, terminateWorker, SEGMENTATION_MODES } from '../ocr/engine';
+import {
+  recognize, terminateWorker, SEGMENTATION_MODES, setWorkerPoolSize, getWorkerPoolSize, warmUpWorker,
+} from '../ocr/engine';
 import { allWords } from '../ocr/document';
 import {
   transcribeWithVisionModel,
@@ -120,6 +122,18 @@ function pageList(numbers) {
     i = j;
   }
   return out.join(', ');
+}
+
+/**
+ * How many pages to read side by side: up to 3 on a computer with the cores
+ * and memory for it, 1 on a phone (each engine worker holds a lot of memory).
+ */
+function parallelPages(total) {
+  if (total < 2 || typeof navigator === 'undefined') return 1;
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) return 1;
+  const cores = navigator.hardwareConcurrency || 2;
+  const memoryGb = navigator.deviceMemory ?? 8;
+  return Math.max(1, Math.min(3, Math.floor(cores / 2), memoryGb >= 4 ? 3 : 1, total));
 }
 
 /** Where the chosen document view (Text or Compare) is remembered. */
@@ -743,7 +757,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         console.error('OCR Error:', error);
         if (attempt === 0) {
           console.log('Retrying with a smaller image...');
-          await terminateWorker();
+          // The engine already replaced the worker that failed. Reading one
+          // page at a time, also free the rest of its memory.
+          if (getWorkerPoolSize() === 1) await terminateWorker();
           continue;
         }
         throw error;
@@ -781,6 +797,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // Read every page in order. Pages are kept as they finish, so stopping
   // halfway through a book still leaves the finished pages usable.
+  // Read every page. On a computer a few pages are read side by side (each
+  // on its own engine worker); on a phone one at a time, to spare memory.
+  // Pages are kept as they finish, so stopping halfway through a book still
+  // leaves the finished pages usable.
   const processAllPages = async () => {
     if (!pages.length || isProcessing) return;
     setIsProcessing(true);
@@ -791,34 +811,82 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     const empty = [];
     const failed = [];
     setBatchSummary(null);
-    try {
-      for (let index = 0; index < total; index++) {
-        setBatch({ current: index + 1, total, index });
-        setProgress(0);
-        setProgressPhase('prepare');
-        // A page restored from history without its image keeps its text.
-        const target = pagesRef.current[index];
-        if (!target?.image && !target?.render) continue;
-        try {
-          const updated = await recognizePage(index, { onProgress: reportProgress });
-          const outcome = pageOutcome(updated?.text);
-          if (outcome === 'empty') empty.push(index + 1);
-          patchPage(index, { outcome });
-        } catch (err) {
-          // One unreadable page must not stop the rest of the book, but it
-          // must not pass for a finished page either.
-          console.error(`Page ${index + 1} failed:`, err);
-          failed.push(index + 1);
-          patchPage(index, { outcome: 'failed' });
-        }
-        // Rendered PDF pages are large; drop the ones off screen once read.
-        // They re-render on demand, and the processed copy stays for export.
-        const current = pagesRef.current[index];
-        if (current?.render && index !== activePage) patchPage(index, { image: null });
+
+    // Each page's progress (0–100, forward only) adds up to one figure.
+    const share = new Array(total).fill(0);
+    const active = new Set();
+    let done = 0;
+    let lastPhase = 'prepare';
+    const publish = () => {
+      setBatch({ total, done, active: [...active].sort((x, y) => x - y), index: Math.min(...active, total) });
+      setProgress((share.reduce((sum, v) => sum + v, 0) / total));
+      setProgressPhase(lastPhase);
+    };
+
+    const readOne = async (index) => {
+      const target = pagesRef.current[index];
+      // A page restored from history without its image keeps its text.
+      if (!target?.image && !target?.render) {
+        share[index] = 100;
+        return;
       }
+      active.add(index);
+      publish();
+      try {
+        const updated = await recognizePage(index, {
+          onProgress: (value, phase) => {
+            share[index] = value;
+            lastPhase = phase;
+            publish();
+          },
+        });
+        const outcome = pageOutcome(updated?.text);
+        if (outcome === 'empty') empty.push(index + 1);
+        patchPage(index, { outcome });
+      } catch (err) {
+        // One unreadable page must not stop the rest of the book, but it
+        // must not pass for a finished page either.
+        console.error(`Page ${index + 1} failed:`, err);
+        failed.push(index + 1);
+        patchPage(index, { outcome: 'failed' });
+      } finally {
+        share[index] = 100;
+        active.delete(index);
+        done += 1;
+        publish();
+      }
+      // Rendered PDF pages are large; drop the ones off screen once read.
+      // They re-render on demand, and the processed copy stays for export.
+      const current = pagesRef.current[index];
+      if (current?.render && index !== activePage) patchPage(index, { image: null });
+    };
+
+    const lanes = parallelPages(total);
+    setProgress(0);
+    setProgressPhase('prepare');
+    try {
+      // One worker first, so the language model is downloaded (and cached)
+      // once; the other workers then start from the cache.
+      if (lanes > 1) {
+        setProgressPhase('load');
+        await warmUpWorker(language, (_value, phase) => setProgressPhase(phase === 'load' ? 'load' : lastPhase));
+      }
+      setWorkerPoolSize(lanes);
+      let next = 0;
+      await Promise.all(Array.from({ length: lanes }, async () => {
+        while (next < total) {
+          const index = next;
+          next += 1;
+          await readOne(index);
+        }
+      }));
+      empty.sort((x, y) => x - y);
+      failed.sort((x, y) => x - y);
       saveToHistory(pagesRef.current);
       setBatchSummary({ total, empty, failed });
     } finally {
+      // Back to one worker: the extra ones hold a lot of memory.
+      setWorkerPoolSize(1);
       setIsProcessing(false);
       setProgress(0);
       setBatch(null);
@@ -1296,7 +1364,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   activeIndex={activePage}
                   onSelect={(index) => { setActivePage(index); setShowBoxEditor(false); }}
                   darkMode={darkMode}
-                  processingIndex={batch ? batch.index : (isProcessing ? activePage : null)}
+                  processingIndex={batch ? batch.active : (isProcessing ? activePage : null)}
                 />
   );
   const batchSummaryBox = batchSummary && (batchSummary.empty.length > 0 || batchSummary.failed.length > 0) && (
@@ -1407,7 +1475,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const processingStatus = (
                   <ProcessingStatus
                     phase={progressPhase}
-                    progress={batch ? ((batch.current - 1 + progress / 100) / batch.total) * 100 : progress}
+                    progress={progress}
                     batch={batch}
                     darkMode={darkMode}
                   />

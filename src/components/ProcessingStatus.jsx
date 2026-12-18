@@ -73,7 +73,9 @@ export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
           </span>
           <span lang="en" dir="ltr" className={`text-xs text-right ${darkMode ? 'text-white/50' : 'text-slate-500'}`}>
             {stage.en}
-            {batch && ` · page ${batch.current} of ${batch.total}`}
+            {batch && (batch.done != null
+              ? ` · ${batch.done} of ${batch.total} pages done${batch.active?.length > 1 ? ` · reading ${batch.active.length} at once` : ''}`
+              : ` · page ${batch.current} of ${batch.total}`)}
           </span>
           {phase === 'load' && (
             <span className={`mt-1 flex flex-col text-[11px] leading-snug ${darkMode ? 'text-white/40' : 'text-slate-400'}`}>
