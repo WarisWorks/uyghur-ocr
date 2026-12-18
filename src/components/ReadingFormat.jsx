@@ -4,6 +4,39 @@ import {
   ScanLine, Wand2, Newspaper, Feather, CircleHelp,
 } from 'lucide-react';
 import { nextOverride } from '../reading/format';
+import { T, useT } from '../i18n/language';
+
+/** Labels of the reading view, Uyghur and English. DRAFT Uyghur, as above. */
+const RL = {
+  title: { ug: 'ئوقۇشقا ماسلاشتۇرۇش', en: 'Format for reading' },
+  whatIsThis: { ug: 'بۇ نېمە؟', en: 'What is this?' },
+  readingCopy: { ug: 'ئوقۇش نۇسخىسى · يېزىپ تەھرىرلەڭ. OCR تېكىستى، ساندۇقلىرى ۋە PDF قاتلىمى تونۇلغان ھالىتىدە قالىدۇ.', en: 'reading copy · type to edit it. The OCR text, its boxes and the PDF text layer stay as recognised.' },
+  nothing: { ug: 'بۇ بەتتە ئۆزگەرتىدىغان نەرسە يوق.', en: 'Nothing to change on this page.' },
+  viewGroup: { ug: 'ئوقۇش نۇسخىسىنىڭ كۆرۈنۈشى', en: 'Reading copy view' },
+  editText: { ug: 'تېكىستنى تەھرىرلەش', en: 'Edit text' },
+  editTextTitle: { ug: 'ئوقۇش نۇسخىسىغا يېزىڭ. تۈزىتىشلىرىڭىز ئوقۇش نۇسخىسىدا قالىدۇ؛ OCR تېكىستى ۋە PDF ئۆزگەرمەيدۇ.', en: 'Type in the reading copy. Your edits stay in the reading copy; the OCR text and the PDF are not changed.' },
+  breaks: { ug: 'قۇر ئۇلاش ياكى ئايرىش', en: 'Join or keep breaks' },
+  breaksTitle: { ug: 'ھەر بىر ئەسلى قۇر ئاخىرىدا ئۇلاش ياكى ئايرىش كۇنۇپكىسى كۆرسىتىش', en: 'Show a control at every original line end, to join it or keep the break' },
+  breaksOff: { ug: 'قۇر كۇنۇپكىلىرى ھاسىل قىلىنغان نۇسخىدا ئىشلەيدۇ. ئىشلىتىش ئۈچۈن تۈزىتىشلىرىڭىزنى تاشلاڭ.', en: 'Line-break controls work on the generated copy. Discard your edits to the reading copy to use them.' },
+  reset: { ug: '{n} ئۆزگەرتىشنى ئەسلىگە قايتۇرۇش', en: 'Reset {n} change(s)' },
+  copy: { ug: 'فورماتلانغان تېكىستنى كۆچۈرۈش', en: 'Copy formatted text' },
+  copied: { ug: 'فورماتلانغان تېكىست كۆچۈرۈلدى', en: 'Copied formatted text' },
+  editOcr: { ug: 'OCR تېكىستىنى تەھرىرلەش', en: 'Edit OCR text' },
+  editOcrTitle: { ug: 'OCR تېكىستىنىڭ ئۆزىنى تەھرىرلەش (PDF ۋە ھەممە چىقىرىش ئۇنى ئىشلىتىدۇ)', en: 'Edit the OCR text itself (used by the PDF and every export); the preview follows it.' },
+  back: { ug: 'ئەسلىگە قايتىش', en: 'Back to original' },
+  editedNote: { ug: 'بۇ ئوقۇش نۇسخىسىنى تەھرىرلىدىڭىز. كۆچۈرۈش ۋە فورماتلانغان .txt سىزنىڭ نۇسخىڭىزنى ئىشلىتىدۇ؛ OCR تېكىستى ئۆزگەرمىدى.', en: 'You edited this reading copy. Copy and the formatted .txt use your version; the OCR text is unchanged.' },
+  staleNote: { ug: 'تەھرىرلىگەندىن كېيىن OCR تېكىستى ياكى فورمات تەڭشىكى ئۆزگەردى. تۈزىتىشلىرىڭىز ساقلاندى.', en: 'The OCR text or the format settings changed after you edited this reading copy. Your edits are kept as they were.' },
+  keep: { ug: 'تۈزىتىشلىرىمنى ساقلاش', en: 'Keep my edits' },
+  rebuild: { ug: 'OCR تېكىستىدىن قايتا ياساش', en: 'Rebuild from OCR text' },
+  discard: { ug: 'تۈزىتىشلىرىمنى تاشلاش', en: 'Discard my edits' },
+  confirmRebuild: { ug: 'ئوقۇش نۇسخىسىنى ھازىرقى OCR تېكىستىدىن قايتا ياسامسىز؟ تۈزىتىشلىرىڭىز يوقىلىدۇ.', en: 'Rebuild the reading copy from the current OCR text? Your edits to the reading copy will be lost.' },
+  confirmDiscard: { ug: 'ئوقۇش نۇسخىسىدىكى تۈزىتىشلىرىڭىزنى تاشلامسىز؟', en: 'Discard your edits to the reading copy?' },
+  toReview: { ug: 'تەكشۈرۈشكە {n} ئورۇن قالدى', en: '{n} place(s) left for you to review' },
+  howRead: { ug: 'بۇ بەت قانداق ئوقۇلدى', en: 'How this page was read' },
+  typeHint: { ug: 'تېكىستنى چېكىپ ئوقۇش نۇسخىسىنى بىۋاسىتە تەھرىرلەڭ', en: 'Click the text to edit the reading copy directly' },
+};
+const fillN = (text, n) => String(text).replace('{n}', n);
+const withN = (entry, n) => ({ ug: fillN(entry.ug, n), en: fillN(entry.en, n) });
 import { FluidDropdown } from '@/components/ui/fluid-dropdown';
 
 /**
@@ -49,14 +82,12 @@ const OPTIONS = MODES.map((m) => ({
   dividerAfter: m.id === 'original',
   label: (
     <span className="flex flex-wrap items-baseline gap-x-2">
-      <span className="uyghur-text text-base" lang="ug">{READING_LABELS_UG[m.id]}</span>
-      <span className="text-xs opacity-75" lang="en" dir="ltr">{m.label}</span>
+      <T v={{ ug: READING_LABELS_UG[m.id], en: m.label }} className="text-base" />
     </span>
   ),
   description: (
     <span className="flex flex-wrap items-baseline gap-x-2">
-      <span className="uyghur-text" lang="ug">{MODE_HINTS_UG[m.id]}</span>
-      <span lang="en" dir="ltr">{m.short}</span>
+      <T v={{ ug: MODE_HINTS_UG[m.id], en: m.short }} />
     </span>
   ),
 }));
@@ -85,9 +116,9 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHe
             <BookOpenText className="w-5 h-5 text-indigo-400" />
           </span>
           <span className="flex flex-col leading-tight">
-            <span className="uyghur-text text-base font-semibold" lang="ug" dir="rtl">{READING_LABELS_UG.title}</span>
+            <T v={RL.title} className="text-base font-semibold" />
             <span className={`text-xs ${mutedClass}`}>
-              Format for reading{pageLabel ? ` · ${pageLabel}` : ''}
+              {pageLabel}
             </span>
           </span>
         </h3>
@@ -100,8 +131,7 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHe
             }`}
           >
             <CircleHelp className="w-4 h-4" />
-            <span className="uyghur-text">بۇ نېمە؟</span>
-            <span className="text-xs opacity-75" dir="ltr">What is this?</span>
+            <T v={RL.whatIsThis} />
           </button>
         )}
       </div>
@@ -148,6 +178,7 @@ export function ReadingPreview({
   // 'edit': the reading copy, ready to type in. 'breaks': the generated copy
   // with a control at every original line end.
   const [panel, setPanel] = useState('edit');
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const copyAreaRef = useRef(null);
@@ -176,15 +207,16 @@ export function ReadingPreview({
   return (
     <div data-testid="reading-preview">
       <div className={`mb-3 flex items-center justify-between gap-2 flex-wrap text-xs ${mutedClass}`}>
-        <span dir="ltr">
-          <strong className={textClass}>{modeLabel}</strong> reading copy · type to edit it. The OCR text, its boxes and the PDF text layer stay as recognised.
-          {!result.changed && !view.edited && ' Nothing to change on this page.'}
+        <span>
+          <strong className={textClass}><T v={{ ug: READING_LABELS_UG[result.mode] ?? modeLabel, en: modeLabel }} /></strong>{' '}
+          <T v={RL.readingCopy} />
+          {!result.changed && !view.edited && <> <T v={RL.nothing} /></>}
         </span>
         <span className="flex items-center gap-2 flex-wrap">
           {onEditCopy && (
             <span
               role="group"
-              aria-label="Reading copy view"
+              aria-label={t(RL.viewGroup)}
               className={`flex items-center gap-0.5 rounded-lg p-0.5 ${darkMode ? 'bg-black/40 border border-white/10' : 'bg-slate-100 border border-slate-200'}`}
             >
               <button
@@ -193,11 +225,10 @@ export function ReadingPreview({
                 aria-pressed={editingCopy}
                 data-testid="reading-view-edit"
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 ${editingCopy ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
-                title="Type in the reading copy. Your edits stay in the reading copy; the OCR text and the PDF are not changed."
+                title={t(RL.editTextTitle)}
               >
                 <PencilLine className="w-3.5 h-3.5" />
-                <span className="uyghur-text text-[11px]" lang="ug" dir="rtl">{READING_LABELS_UG.editText}</span>
-                Edit text
+                <T v={RL.editText} />
               </button>
               <button
                 type="button"
@@ -206,19 +237,16 @@ export function ReadingPreview({
                 disabled={view.edited}
                 data-testid="reading-view-breaks"
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${editBreaks ? 'bg-indigo-500 text-white' : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'}`}
-                title={view.edited
-                  ? 'Line-break controls work on the generated copy. Discard your edits to the reading copy to use them.'
-                  : 'Show a control at every original line end, to join it or keep the break'}
+                title={t(view.edited ? RL.breaksOff : RL.breaksTitle)}
               >
                 <SeparatorHorizontal className="w-3.5 h-3.5" />
-                <span className="uyghur-text text-[11px]" lang="ug" dir="rtl">{READING_LABELS_UG.breaks}</span>
-                Join or keep breaks
+                <T v={RL.breaks} />
               </button>
             </span>
           )}
           {overrideCount > 0 && !view.edited && (
             <button type="button" onClick={onResetBreaks} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
-              Reset {overrideCount} change{overrideCount === 1 ? '' : 's'}
+              <T v={withN(RL.reset, overrideCount)} />
             </button>
           )}
           <button
@@ -227,16 +255,16 @@ export function ReadingPreview({
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${copied ? 'bg-green-500/20 text-green-400' : chipClass}`}
           >
             {copied ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Copied formatted text' : 'Copy formatted text'}
+            <T v={copied ? RL.copied : RL.copy} />
           </button>
           {onEdit && (
             <button
               type="button"
               onClick={onEdit}
               className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
-              title="Edit the OCR text itself (used by the PDF and every export); the preview follows it."
+              title={t(RL.editOcrTitle)}
             >
-              <PencilLine className="w-3.5 h-3.5" /> Edit OCR text
+              <PencilLine className="w-3.5 h-3.5" /> <T v={RL.editOcr} />
             </button>
           )}
           <button
@@ -244,7 +272,7 @@ export function ReadingPreview({
             onClick={onBack}
             className="px-3 py-1.5 rounded-lg flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white"
           >
-            <Undo2 className="w-3.5 h-3.5" /> Back to original
+            <Undo2 className="w-3.5 h-3.5" /> <T v={RL.back} />
           </button>
         </span>
       </div>
@@ -258,35 +286,27 @@ export function ReadingPreview({
           }`}
           data-testid="reading-copy-status"
         >
-          <span dir="ltr" className="flex items-center gap-2">
+          <span className="flex items-center gap-2">
             {view.stale && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-            <span>
-              <span className="uyghur-text" lang="ug" dir="rtl">{READING_LABELS_UG.editedCopy}</span>
-              {' · '}
-              {view.stale
-                ? 'The OCR text or the format settings changed after you edited this reading copy. Your edits are kept as they were.'
-                : 'You edited this reading copy. Copy and the formatted .txt use your version; the OCR text is unchanged.'}
-            </span>
+            <T v={view.stale ? RL.staleNote : RL.editedNote} />
           </span>
           <span className="flex items-center gap-2">
             {view.stale && (
               <button type="button" onClick={onKeepCopy} className={`px-3 py-1.5 rounded-lg ${chipClass}`}>
-                Keep my edits
+                <T v={RL.keep} />
               </button>
             )}
             <button
               type="button"
               onClick={() => {
-                if (window.confirm(view.stale
-                  ? 'Rebuild the reading copy from the current OCR text? Your edits to the reading copy will be lost.'
-                  : 'Discard your edits to the reading copy?')) {
+                if (window.confirm(t(view.stale ? RL.confirmRebuild : RL.confirmDiscard))) {
                   onDiscardCopy();
                 }
               }}
               className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${chipClass}`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {view.stale ? 'Rebuild from OCR text' : 'Discard my edits'}
+              <T v={view.stale ? RL.rebuild : RL.discard} />
             </button>
           </span>
         </div>
@@ -300,9 +320,9 @@ export function ReadingPreview({
             aria-expanded={showReview}
             className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left ${mutedClass}`}
           >
-            <span className="flex items-center gap-2" dir="ltr">
+            <span className="flex items-center gap-2">
               {needsLook > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />}
-              {needsLook > 0 ? `${needsLook} place${needsLook === 1 ? '' : 's'} left for you to review` : 'How this page was read'}
+              <T v={needsLook > 0 ? withN(RL.toReview, needsLook) : RL.howRead} />
             </span>
             {showReview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -347,8 +367,7 @@ export function ReadingPreview({
       )}
       {editingCopy && (
         <p className={`mt-2 text-xs flex flex-wrap gap-x-2 ${mutedClass}`}>
-          <span className="uyghur-text" lang="ug">{READING_LABELS_UG.typeHint}</span>
-          <span dir="ltr">Click the text to edit the reading copy directly</span>
+          <T v={RL.typeHint} />
         </p>
       )}
       <div

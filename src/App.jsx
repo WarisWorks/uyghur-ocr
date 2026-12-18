@@ -8,6 +8,7 @@ import ShortcutsModal from './components/layout/ShortcutsModal';
 import Guide from './components/Guide';
 import HomePage from './pages/HomePage';
 import { loading as loadingCopy } from './content/landing';
+import { T } from './i18n/language';
 
 // The OCR page carries the engine (tesseract.js), pdf.js and the lexicon, so
 // it is its own chunk, loaded only when /ocr is opened.
@@ -131,8 +132,7 @@ function App() {
             fallback={(
               <main className={`flex-1 flex flex-col items-center justify-center gap-2 py-24 ${darkMode ? 'text-gray-400' : 'text-slate-500'}`} aria-busy="true">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-400" aria-hidden="true" />
-                <span className="uyghur-text">{loadingCopy.ug}</span>
-                <span className="text-xs">{loadingCopy.en}</span>
+                <T v={loadingCopy} />
               </main>
             )}
           >

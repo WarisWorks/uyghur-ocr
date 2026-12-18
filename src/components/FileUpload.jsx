@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Upload, Camera } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { cn } from "../utils/cn";
+import { T } from '../i18n/language';
 
 const mainVariant = {
   initial: {
@@ -76,16 +77,16 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
         </div>
         <div className="flex flex-col items-center justify-center">
           <p className={cn(
-            "relative z-20 font-sans text-lg font-bold uyghur-text",
+            "relative z-20 font-sans text-lg font-bold",
             darkMode ? "text-neutral-200" : "text-neutral-700"
           )}>
-            رەسىم تاللاڭ، سۈرەپ تاشلاڭ ياكى چاپلاڭ
+            <T v={{ ug: 'رەسىم تاللاڭ، سۆرەپ تاشلاڭ ياكى چاپلاڭ', en: 'Choose, drop or paste an image' }} />
           </p>
           <p className={cn(
             "relative z-20 mt-2 font-sans text-sm",
             darkMode ? "text-neutral-400" : "text-neutral-500"
           )}>
-            PNG, JPG, WebP, PDF • multiple pages • Ctrl+V to paste
+            <T v={{ ug: 'PNG، JPG، WebP، PDF • كۆپ بەت • Ctrl+V بىلەن چاپلاش', en: 'PNG, JPG, WebP, PDF • multiple pages • Ctrl+V to paste' }} />
           </p>
           <div className="relative mx-auto mt-8 w-full max-w-xl">
             {files.length > 0 &&
@@ -171,7 +172,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
                     animate={{ opacity: 1 }}
                     className="flex flex-col items-center text-indigo-500"
                   >
-                    <span className="uyghur-text text-sm">تاشلاڭ</span>
+                    <T v={{ ug: 'تاشلاڭ', en: 'Drop' }} className="text-sm" />
                     <Upload className="h-5 w-5 mt-1" />
                   </motion.p>
                 ) : (
@@ -201,7 +202,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
               className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-medium flex items-center gap-2 transition-all duration-300 shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:scale-105"
             >
               <Upload className="w-5 h-5" />
-              <span className="uyghur-text">رەسىم يۈكلەش</span>
+              <T v={{ ug: 'رەسىم يۈكلەش', en: 'Upload' }} />
             </button>
             {onCameraClick && (
               <button
@@ -217,7 +218,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
                 )}
               >
                 <Camera className="w-5 h-5" />
-                <span className="uyghur-text">كامېرا</span>
+                <T v={{ ug: 'كامېرا', en: 'Camera' }} />
               </button>
             )}
           </div>

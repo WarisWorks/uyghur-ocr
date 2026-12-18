@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ThinkingOrb } from '@/components/ui/thinking-orbs';
+import { T, useT } from '@/i18n/language';
 
 /**
  * What the reader sees while a page is being read: an animated orb, the step
@@ -38,6 +39,7 @@ function usePrefersReducedMotion() {
 }
 
 export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
+  const t = useT();
   const stage = STAGES[phase] ?? STAGES.prepare;
   const reducedMotion = usePrefersReducedMotion();
   const percent = Math.round(Math.min(100, Math.max(0, progress ?? 0)));
@@ -68,27 +70,26 @@ export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
         </span>
 
         <span className="min-w-0 flex-1 flex flex-col leading-tight">
-          <span lang="ug" className={`uyghur-text text-base md:text-lg ${darkMode ? 'text-white/90' : 'text-slate-800'}`}>
-            {stage.ug}
-          </span>
-          <span lang="en" dir="ltr" className={`text-xs text-right ${darkMode ? 'text-white/50' : 'text-slate-500'}`}>
-            {stage.en}
-            {batch && (batch.done != null
-              ? ` · ${batch.done} of ${batch.total} pages done${batch.active?.length > 1 ? ` · reading ${batch.active.length} at once` : ''}`
-              : ` · page ${batch.current} of ${batch.total}`)}
-          </span>
-          {phase === 'load' && (
-            <span className={`mt-1 flex flex-col text-[11px] leading-snug ${darkMode ? 'text-white/40' : 'text-slate-400'}`}>
-              <span lang="ug" className="uyghur-text">{FIRST_LOAD.ug}</span>
-              <span lang="en" dir="ltr" className="text-right">{FIRST_LOAD.en}</span>
+          <T v={stage} className={`text-base md:text-lg ${darkMode ? 'text-white/90' : 'text-slate-800'}`} />
+          {batch && (
+            <span className={`text-xs ${darkMode ? 'text-white/50' : 'text-slate-500'}`}>
+              <T v={batch.done != null
+                ? {
+                  ug: `${batch.total} بەتتىن ${batch.done} سى تامام${batch.active?.length > 1 ? ` · بىراقلا ${batch.active.length} بەت ئوقۇلىۋاتىدۇ` : ''}`,
+                  en: `${batch.done} of ${batch.total} pages done${batch.active?.length > 1 ? ` · reading ${batch.active.length} at once` : ''}`,
+                }
+                : { ug: `${batch.total} بەتنىڭ ${batch.current}-بېتى`, en: `page ${batch.current} of ${batch.total}` }} />
             </span>
+          )}
+          {phase === 'load' && (
+            <T v={FIRST_LOAD} className={`mt-1 text-[11px] leading-snug ${darkMode ? 'text-white/40' : 'text-slate-400'}`} />
           )}
         </span>
 
         {/* A fixed-width, tabular figure so the pill never changes size. */}
         <span
           dir="ltr"
-          className={`shrink-0 w-14 text-left text-lg font-semibold tabular-nums ${darkMode ? 'text-white/80' : 'text-slate-700'}`}
+          className={`shrink-0 w-14 text-end text-lg font-semibold tabular-nums ${darkMode ? 'text-white/80' : 'text-slate-700'}`}
         >
           {percent}%
         </span>
@@ -97,7 +98,7 @@ export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
       <div
         className={`w-full rounded-full h-1.5 overflow-hidden ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}
         role="progressbar"
-        aria-label={stage.en}
+        aria-label={t(stage)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}

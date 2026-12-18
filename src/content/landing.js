@@ -13,11 +13,35 @@ export const header = {
   ocrLink: { ug: 'تېكىست ئېلىش', en: 'OCR' },
   /** Screen-reader label of the logo, which links home. */
   homeLink: { ug: 'باش بەت', en: 'Uyghur OCR — home' },
+  guide: { ug: 'قوللانما', en: 'Guide' },
+  guideTitle: { ug: 'Uyghur OCR نى قانداق ئىشلىتىش', en: 'How to use Uyghur OCR' },
+  offline: { ug: 'تورسىز', en: 'Offline' },
+  offlineTitle: {
+    ug: 'تورسىز ھالەتتە. ئۈسكۈنىدىكى تونۇش يەنىلا ئىشلەيدۇ؛ AI ئۈچۈن تور كېرەك.',
+    en: 'You are offline. On-device OCR still works; the AI fallback needs a connection.',
+  },
+  shortcuts: { ug: 'قىسقا كۇنۇپكىلار', en: 'Keyboard shortcuts' },
+  history: { ug: 'تارىخ', en: 'History' },
+  toLight: { ug: 'يورۇق ئۇسلۇبقا ئۆتۈش', en: 'Switch to light theme' },
+  toDark: { ug: 'قاراڭغۇ ئۇسلۇبقا ئۆتۈش', en: 'Switch to dark theme' },
+  language: { ug: 'تىل', en: 'Language' },
+  mainNav: { ug: 'ئاساسىي يول', en: 'Main' },
 };
 
 export const hero = {
+  badge: { ug: 'سۈنئىي ئەقىل ئارقىلىق تېكىست تونۇش', en: 'AI-Powered Text Recognition' },
+  title: { ug: 'رەسىمدىن تېكىست ئېلىش', en: 'Extract text from images' },
+  subtitle: {
+    ug: 'ئۇيغۇرچە، ئەرەبچە، ئىنگلىزچە تېكىستنى ئاپتوماتىك تونۇش',
+    en: 'Recognise Uyghur, Arabic and English text automatically',
+  },
+  tagline: {
+    ug: 'رەسىم ۋە PDF دىن تېكىستنى دەرھال ئېلىڭ — ئۈسكۈنىڭىزدە، تورسىزمۇ',
+    en: 'Extract text from images and PDFs instantly — on your device, even offline',
+  },
+  start: { ug: 'باشلاش', en: 'Get Started' },
   /** Secondary link under "Get Started", scrolls to the features. */
-  learnMore: { ug: 'تەپسىلاتى', en: 'Learn more ↓' },
+  learnMore: { ug: 'تەپسىلاتى ↓', en: 'Learn more ↓' },
 };
 
 export const features = {
