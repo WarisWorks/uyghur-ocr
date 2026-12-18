@@ -1,4 +1,5 @@
 import { Instagram, Twitter, Youtube, Globe, Coffee } from 'lucide-react';
+import { T, useT } from '../../i18n/language';
 
 const SOCIAL = [
   { href: 'https://instagram.com/uyghurai', icon: Instagram, label: 'Instagram', hoverClass: 'hover:bg-gradient-to-br hover:from-purple-600 hover:to-pink-500' },
@@ -9,7 +10,10 @@ const SOCIAL = [
 ];
 
 /** The site footer: social links and the Idirak network, on every page. */
+const NETWORK = { ug: 'ئىدراك تورى', en: 'Idirak network' };
+
 export default function Footer({ darkMode }) {
+  const t = useT();
   return (
     <footer className={`py-6 border-t ${darkMode ? 'border-white/5 bg-black' : 'border-slate-200 bg-white'}`}>
       <div className="flex justify-center items-center gap-3">
@@ -30,8 +34,8 @@ export default function Footer({ darkMode }) {
           </a>
         ))}
       </div>
-      <nav aria-label="Idirak network" className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
-        <strong lang="ug" dir="rtl">ئىدراك تورى</strong>
+      <nav aria-label={t(NETWORK)} className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
+        <T v={NETWORK} as="strong" />
         <a href="https://www.idirak.com/">Idirak</a>
         <a href="https://www.idirak.com/projects">Projects</a>
         <a href="https://lughet.idirak.com/">Lughet</a>

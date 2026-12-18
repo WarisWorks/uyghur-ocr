@@ -2,6 +2,7 @@ import { Upload, ChevronDown, Scan, ArrowRight } from 'lucide-react';
 import Link from '../../routing/Link';
 import { ROUTES } from '../../routing/router';
 import { hero as copy } from '../../content/landing';
+import { T } from '../../i18n/language';
 
 /**
  * The landing page hero, unchanged in look from the single-page site. Only
@@ -48,19 +49,19 @@ export default function Hero({ darkMode, header, onLearnMore }) {
             : 'bg-black/10 border-black/20 text-slate-800'
         }`}>
           <Scan className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>AI-Powered Text Recognition</span>
+          <T v={copy.badge} />
         </div>
 
         <h1 className={`text-3xl md:text-5xl font-bold mb-3 leading-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-          <span className="uyghur-text">رەسىمدىن تېكىست ئېلىش</span>
+          <T v={copy.title} />
         </h1>
 
         <p className={`text-base md:text-lg mb-2 max-w-xl ${darkMode ? 'text-white/70' : 'text-slate-700'}`}>
-          <span className="uyghur-text">ئۇيغۇرچە، ئەرەبچە، ئىنگلىزچە تېكىستنى ئاپتوماتىك تونۇش</span>
+          <T v={copy.subtitle} />
         </p>
 
         <p className={`text-sm mb-6 max-w-md ${darkMode ? 'text-white/50' : 'text-slate-600'}`}>
-          Extract text from images and PDFs instantly — on your device, even offline
+          <T v={copy.tagline} />
         </p>
 
         <Link
@@ -70,11 +71,8 @@ export default function Hero({ darkMode, header, onLearnMore }) {
           <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center border border-white/20">
             <Upload className="w-5 h-5" aria-hidden="true" />
           </span>
-          <span className="flex flex-col items-start">
-            <span className="uyghur-text text-lg">باشلاش</span>
-            <span className="text-xs text-white/70 font-normal">Get Started</span>
-          </span>
-          <ArrowRight className="w-5 h-5 ml-2 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          <T v={copy.start} className="text-lg" />
+          <ArrowRight className="w-5 h-5 ms-2 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </Link>
 
         <a
@@ -84,8 +82,7 @@ export default function Hero({ darkMode, header, onLearnMore }) {
             darkMode ? 'text-white/70 hover:text-white' : 'text-slate-700 hover:text-slate-900'
           }`}
         >
-          <span className="uyghur-text">{copy.learnMore.ug}</span>
-          <span>{copy.learnMore.en}</span>
+          <T v={copy.learnMore} />
         </a>
       </div>
 

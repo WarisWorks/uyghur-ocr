@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import {
   ScanText, Languages, ShieldCheck, Files, ClipboardPaste, Gift,
-  Upload, Copy, Target, Lock, Zap, ChevronDown, Image as ImageIcon, ArrowDown, ArrowLeft,
+  Upload, Copy, Target, Lock, Zap, ChevronDown, Image as ImageIcon, ArrowDown, ArrowRight,
 } from 'lucide-react';
 import Hero from '../components/home/Hero';
+import { T, useT } from '../i18n/language';
 import Link from '../routing/Link';
 import { navigate, ROUTES } from '../routing/router';
 import { setPendingFiles, imageFromPaste } from '../routing/handoff';
@@ -21,14 +22,9 @@ const WHY_ICONS = { accuracy: Target, privacy: Lock, speed: Zap };
 const prefersReducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** Uyghur text (RTL, Alkatip). */
-function Ug({ children, className = '' }) {
-  return <span lang="ug" className={`uyghur-text block ${className}`}>{children}</span>;
-}
-
-/** English text, laid out left to right inside the RTL page. */
-function En({ children, className = '' }) {
-  return <span lang="en" dir="ltr" className={`block ${className}`}>{children}</span>;
+/** A {ug, en} pair as one line in the interface language. */
+function Bi({ v, className = '' }) {
+  return <T v={v} className={`block ${className}`} />;
 }
 
 function SectionHeading({ id, title, subtitle, darkMode, headingRef }) {
@@ -40,13 +36,11 @@ function SectionHeading({ id, title, subtitle, darkMode, headingRef }) {
         tabIndex={headingRef ? -1 : undefined}
         className={`text-2xl md:text-4xl font-bold focus:outline-none ${textClass(darkMode)}`}
       >
-        <Ug>{title.ug}</Ug>
-        <En className={`mt-1 text-base md:text-lg font-medium ${textMutedClass(darkMode)}`}>{title.en}</En>
+        <Bi v={title} />
       </h2>
       {subtitle && (
         <p className={`mt-3 max-w-2xl mx-auto ${textMutedClass(darkMode)}`}>
-          <Ug>{subtitle.ug}</Ug>
-          <En className="text-sm">{subtitle.en}</En>
+          <Bi v={subtitle} />
         </p>
       )}
     </div>
@@ -64,6 +58,7 @@ function IconTile({ icon: Icon, darkMode }) {
 }
 
 export default function HomePage({ darkMode, header }) {
+  const t = useT();
   const featuresHeadingRef = useRef(null);
 
   // An image pasted here goes straight to the OCR page, already loaded.
@@ -104,15 +99,13 @@ export default function HomePage({ darkMode, header }) {
             <SectionHeading id="features-title" headingRef={featuresHeadingRef} title={features.title} subtitle={features.subtitle} darkMode={darkMode} />
             <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
               {features.items.map((item) => (
-                <li key={item.id} className={`${card} text-right flex flex-col gap-4 transition-colors ${darkMode ? 'hover:border-indigo-500/40' : 'hover:border-indigo-300'}`}>
+                <li key={item.id} className={`${card} text-start flex flex-col gap-4 transition-colors ${darkMode ? 'hover:border-indigo-500/40' : 'hover:border-indigo-300'}`}>
                   <IconTile icon={FEATURE_ICONS[item.id]} darkMode={darkMode} />
                   <h3 className={`font-semibold ${textClass(darkMode)}`}>
-                    <Ug className="text-lg">{item.title.ug}</Ug>
-                    <En className={`text-sm font-medium ${muted}`}>{item.title.en}</En>
+                    <Bi v={item.title} className="text-lg" />
                   </h3>
                   <p className={`text-sm ${muted}`}>
-                    <Ug>{item.text.ug}</Ug>
-                    <En className="mt-1 opacity-80">{item.text.en}</En>
+                    <Bi v={item.text} />
                   </p>
                 </li>
               ))}
@@ -137,13 +130,11 @@ export default function HomePage({ darkMode, header }) {
                     </span>
                   </span>
                   <h3 className={`font-semibold ${textClass(darkMode)}`}>
-                    <span className="sr-only">{`Step ${i + 1}: `}</span>
-                    <Ug className="text-lg">{step.title.ug}</Ug>
-                    <En className={`text-sm font-medium ${muted}`}>{step.title.en}</En>
+                    <span className="sr-only">{t({ ug: `${i + 1}-قەدەم: `, en: `Step ${i + 1}: ` })}</span>
+                    <Bi v={step.title} className="text-lg" />
                   </h3>
                   <p className={`text-sm ${muted}`}>
-                    <Ug>{step.text.ug}</Ug>
-                    <En className="mt-1 opacity-80">{step.text.en}</En>
+                    <Bi v={step.text} />
                   </p>
                 </li>
               ))}
@@ -158,16 +149,14 @@ export default function HomePage({ darkMode, header }) {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-10 items-center">
               <ul className="space-y-4">
                 {why.items.map((item) => (
-                  <li key={item.id} className={`${card} text-right flex items-start gap-4`}>
+                  <li key={item.id} className={`${card} text-start flex items-start gap-4`}>
                     <IconTile icon={WHY_ICONS[item.id]} darkMode={darkMode} />
                     <div className="min-w-0">
                       <h3 className={`font-semibold ${textClass(darkMode)}`}>
-                        <Ug className="text-lg">{item.title.ug}</Ug>
-                        <En className={`text-sm font-medium ${muted}`}>{item.title.en}</En>
+                        <Bi v={item.title} className="text-lg" />
                       </h3>
                       <p className={`mt-2 text-sm ${muted}`}>
-                        <Ug>{item.text.ug}</Ug>
-                        <En className="mt-1 opacity-80">{item.text.en}</En>
+                        <Bi v={item.text} />
                       </p>
                     </div>
                   </li>
@@ -187,20 +176,18 @@ export default function HomePage({ darkMode, header }) {
               {faq.items.map((item) => (
                 <details
                   key={item.id}
-                  className={`group rounded-2xl border backdrop-blur-xl text-right ${cardClass(darkMode)} open:border-indigo-500/50`}
+                  className={`group rounded-2xl border backdrop-blur-xl text-start ${cardClass(darkMode)} open:border-indigo-500/50`}
                 >
                   <summary
                     className={`list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none rounded-2xl p-5 flex items-center justify-between gap-4 ${ring} ${textClass(darkMode)}`}
                   >
                     <h3 className="font-semibold min-w-0">
-                      <Ug className="text-lg">{item.q.ug}</Ug>
-                      <En className={`text-sm font-medium ${muted}`}>{item.q.en}</En>
+                      <Bi v={item.q} className="text-lg" />
                     </h3>
                     <ChevronDown className="w-5 h-5 shrink-0 text-indigo-400 transition-transform group-open:rotate-180" aria-hidden="true" />
                   </summary>
                   <div className={`px-5 pb-5 -mt-1 text-sm space-y-2 ${muted}`}>
-                    <Ug>{item.a.ug}</Ug>
-                    <En className="opacity-90">{item.a.en}</En>
+                    <Bi v={item.a} />
                   </div>
                 </details>
               ))}
@@ -214,20 +201,17 @@ export default function HomePage({ darkMode, header }) {
             <div className="absolute inset-0 bg-gradient-to-br from-indigo-600/15 via-transparent to-purple-600/15 pointer-events-none" aria-hidden="true" />
             <div className="relative">
               <h2 id="cta-title" className={`text-2xl md:text-3xl font-bold ${textClass(darkMode)}`}>
-                <Ug>{finalCta.title.ug}</Ug>
-                <En className={`mt-1 text-base md:text-lg font-medium ${muted}`}>{finalCta.title.en}</En>
+                <Bi v={finalCta.title} />
               </h2>
               <p className={`mt-3 ${muted}`}>
-                <Ug>{finalCta.text.ug}</Ug>
-                <En className="text-sm">{finalCta.text.en}</En>
+                <Bi v={finalCta.text} />
               </p>
               <Link
                 to={ROUTES.ocr}
                 className={`mt-8 inline-flex items-center gap-3 px-8 py-4 rounded-xl font-semibold transition-all duration-300 hover:scale-105 ${primaryButton} ${ring}`}
               >
                 <ScanText className="w-5 h-5" aria-hidden="true" />
-                <span lang="ug" className="uyghur-text text-lg">{finalCta.button.ug}</span>
-                <span lang="en" dir="ltr" className="text-sm opacity-90">{finalCta.button.en}</span>
+                <T v={finalCta.button} className="text-lg" />
               </Link>
             </div>
           </div>
@@ -240,6 +224,7 @@ export default function HomePage({ darkMode, header }) {
 /** Before / after example: a photo of text, and the text it reads as. */
 function BeforeAfter({ darkMode, card, muted }) {
   const { example } = why;
+  const t = useT();
   const pane = `rounded-2xl border overflow-hidden ${darkMode ? 'bg-black/40 border-white/10' : 'bg-slate-50 border-slate-200'}`;
   const label = `px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b ${darkMode ? 'border-white/10 text-gray-300' : 'border-slate-200 text-slate-600'}`;
 
@@ -248,48 +233,45 @@ function BeforeAfter({ darkMode, card, muted }) {
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-stretch">
         <div className={pane}>
           <div className={label}>
-            <span lang="ug" className="uyghur-text">{example.before.ug}</span>
-            <span lang="en">{example.before.en}</span>
+            <T v={example.before} />
           </div>
           {example.image ? (
             <img
               src={example.image}
-              alt={`${example.imageAlt.en} · ${example.imageAlt.ug}`}
+              alt={t(example.imageAlt)}
               loading="lazy"
               className="w-full h-44 object-cover"
             />
           ) : (
             <div
               role="img"
-              aria-label={`${example.placeholder.en}: ${example.imageAlt.en}`}
+              aria-label={`${t(example.placeholder)}: ${t(example.imageAlt)}`}
               className={`h-44 m-3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 text-center px-3 ${
                 darkMode ? 'border-white/15 text-gray-500' : 'border-slate-300 text-slate-400'
               }`}
             >
               <ImageIcon className="w-7 h-7" aria-hidden="true" />
-              <span lang="ug" className="uyghur-text text-sm">{example.placeholder.ug}</span>
-              <span lang="en" className="text-xs">{example.placeholder.en}</span>
+              <T v={example.placeholder} className="text-sm" />
             </div>
           )}
         </div>
 
         <div className="flex items-center justify-center text-indigo-400" aria-hidden="true">
-          {/* The page reads right to left: photo on the right, text on the left. */}
+          {/* From the photo to the text, in reading order: leftward in Uyghur
+              (right to left), rightward in English. */}
           <ArrowDown className="w-6 h-6 sm:hidden" />
-          <ArrowLeft className="w-6 h-6 hidden sm:block" />
+          <ArrowRight className="w-6 h-6 hidden sm:block rtl:-scale-x-100" />
         </div>
 
         <div className={pane}>
           <div className={label}>
-            <span lang="ug" className="uyghur-text">{example.after.ug}</span>
-            <span lang="en">{example.after.en}</span>
+            <T v={example.after} />
           </div>
           <p lang="ug" className={`uyghur-text p-4 text-base ${textClass(darkMode)}`}>{example.sampleText}</p>
         </div>
       </div>
       <figcaption className={`text-center text-sm ${muted}`}>
-        <Ug>{example.caption.ug}</Ug>
-        <En className="text-xs">{example.caption.en}</En>
+        <Bi v={example.caption} />
       </figcaption>
     </figure>
   );

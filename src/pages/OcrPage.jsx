@@ -6,13 +6,17 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop, SquareDashedMousePointer,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
-import { docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy } from '@/content/ocr';
+import {
+  docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
+  ui, presetNames, presetHints, layoutNames, layoutHints, fill,
+} from '@/content/ocr';
+import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
-import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
+import { preprocessImage, downscaleToDataUrl, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
 import {
   recognize, terminateWorker, SEGMENTATION_MODES, setWorkerPoolSize, getWorkerPoolSize, warmUpWorker,
@@ -49,6 +53,8 @@ import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
 import { createProgressTracker } from '../ocr/progress';
 import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
+import { cropDataUrl, isWholeImage } from '../utils/cropImage';
+import RegionSelector from '../components/RegionSelector';
 import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
@@ -95,22 +101,13 @@ function makePage(fields) {
     confidence: null,
     aiResult: null,
     doc: null,
+    // The part of the page to read (fractions of the image), or null for all.
+    region: null,
     ...fields,
   };
 }
 
 const READING_MODE_NAMES = { auto: 'Auto', prose: 'Article / Story', poem: 'Poem' };
-
-/** Uyghur labels for the edit bar. DRAFT — for native-speaker review. */
-const EDIT_LABELS_UG = {
-  edit: 'تەھرىرلەش',
-  hint: 'تېكىستنى چېكىپ بىۋاسىتە تۈزىتەلەيسىز',
-  edited: 'تۈزىتىلگەن',
-  onImage: 'رەسىم ئۈستىدە تۈزىتىش',
-  restore: 'ئەسلى نەتىجىگە قايتۇرۇش',
-  undo: 'ئەمەلدىن قالدۇرۇش',
-  redo: 'قايتا ئىشلىتىش',
-};
 
 /** "1–7, 9, 12" from a sorted list of page numbers. */
 function pageList(numbers) {
@@ -158,6 +155,8 @@ function pageOutcome(text) {
  * footer, Guide and shortcuts dialog belong to the app shell (App.jsx).
  */
 export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, setShowHistory }) {
+  const t = useT();
+  const { lang: uiLang } = useLanguage();
   // Document state: pages, and which one is on screen.
   const [pages, setPages] = useState([]);
   const [activePage, setActivePage] = useState(0);
@@ -280,9 +279,13 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // document once chosen; the other views are not.
   const [docTab, setDocTab] = useState(preferredDocView);
   const [compareZoom, setCompareZoom] = useState(false);
-  // Compare shows the page turned as set in Image Tools (the OCR reads it
-  // turned too). A rotated copy, made after the slider settles.
+  // The page turned as set in Image Tools (the OCR reads it turned too), for
+  // the previews: a rotated copy, made after the slider settles. A CSS
+  // rotation would keep the unturned box, so a turned page would spill over
+  // the controls around it.
   const [rotatedCompare, setRotatedCompare] = useState(null);
+  /** Drawing a box on the page to read only that part. */
+  const [selectingArea, setSelectingArea] = useState(false);
   const chooseDocTab = (id) => {
     setShowBoxEditor(false);
     setDocTab(id);
@@ -312,10 +315,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const compareRotation = normalizeAngle(imageAdjustments.rotation);
   const compareSource = pages[activePage]?.image ?? null;
   useEffect(() => {
-    if (docTab !== 'compare' || !compareSource || compareRotation === 0) {
-      setRotatedCompare(null);
-      return undefined;
-    }
+    // Nothing to make: the consumers check the copy matches the image and
+    // angle on screen, so an old copy is simply not used.
+    if (!compareSource || compareRotation === 0) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       rotateDataUrl(compareSource, compareRotation)
@@ -323,7 +325,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         .catch(() => { if (!cancelled) setRotatedCompare(null); });
     }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [docTab, compareSource, compareRotation]);
+  }, [compareSource, compareRotation]);
 
   // Words the engine read with low confidence, found in the current text.
   // Only for Tesseract results, which carry a confidence per word.
@@ -332,9 +334,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     [text, ocrResult, aiResult],
   );
   const hasFlagged = imlaCheck.hasResults || unsure.length > 0;
-  useEffect(() => {
-    if (!hasFlagged) setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
-  }, [hasFlagged]);
+  // The view on screen: Flagged falls back to the text once nothing is
+  // flagged (the chosen tab is kept, so it returns with new marks).
+  const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
     setDocTab('edit');
@@ -501,6 +503,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const resetDocumentState = () => {
     setDocTab(preferredDocView());
     setCompareZoom(false);
+    setSelectingArea(false);
     setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
@@ -674,8 +677,18 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     // One forward-only figure for the whole run (see ocr/progress.js).
     const tracker = createProgressTracker(onProgress);
     tracker.report('prepare', 0);
-    const source = await ensurePageImage(index);
-    if (!source) throw new Error('This page has no image to read.');
+    const pageImage = await ensurePageImage(index);
+    if (!pageImage) throw new Error('This page has no image to read.');
+    // Part of the page: cut it out first (from the page as turned in Image
+    // Tools, where the box was drawn), and read only that.
+    const region = pagesRef.current[index]?.region;
+    const partial = Boolean(region) && !isWholeImage(region);
+    const turn = normalizeAngle(imageAdjustments.rotation);
+    const source = partial
+      ? await cropDataUrl(turn ? await rotateDataUrl(pageImage, turn) : pageImage, region)
+      : pageImage;
+    const adjustments = partial ? { ...imageAdjustments, rotation: 0 } : imageAdjustments;
+    const areaStep = partial ? [`read the selected area only (${Math.round(region.w * 100)}% × ${Math.round(region.h * 100)}% of the page)`] : [];
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -690,15 +703,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           const prepared = await preprocessImage(source, {
             preset: preprocessPreset,
             straighten: straightenPage,
-            adjustments: imageAdjustments,
+            adjustments,
             // Retrying means the first attempt exhausted memory, so cap harder.
             maxEdge: attempt > 0 ? 1600 : (isMobile() ? 2000 : 2600),
           });
           ocrInput = prepared.dataUrl;
-          steps = prepared.steps;
+          steps = [...areaStep, ...prepared.steps];
           info = {
             preset: prepared.preset,
-            steps: prepared.steps,
+            steps,
             skewAngle: prepared.skewAngle,
             straightened: prepared.straightened,
             dataUrl: prepared.dataUrl,
@@ -1193,8 +1206,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 {isLoadingInput ? (
                   <div className={`flex flex-col items-center justify-center gap-3 py-16 ${textMutedClass}`}>
                     <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
-                    <span className="uyghur-text">ھۆججەت ئېچىلىۋاتىدۇ…</span>
-                    <span className="text-xs">Opening file…</span>
+                    <T v={ui.opening} />
                   </div>
                 ) : (
                   <FileUpload
@@ -1239,7 +1251,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     }`}
                   >
                     <Contrast className="w-4 h-4" />
-                    <span>Image Tools</span>
+                    <T v={ui.imageTools} />
                   </button>
   );
   const removeButton = (
@@ -1247,8 +1259,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     type="button"
                     onClick={clearAll}
                     disabled={isProcessing}
-                    aria-label="Remove this file"
-                    title="Remove this file"
+                    aria-label={t(ui.remove)}
+                    title={t(ui.remove)}
                     className="p-2 bg-red-500/80 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                   >
                     <X className="w-5 h-5" />
@@ -1260,10 +1272,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     {/* Enhancement preset */}
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
-                        <Wand2 className="w-4 h-4" /> Enhance
-                        <span className="text-xs opacity-60">
-                          {PRESET_LABELS[preprocessPreset]?.hint}
-                        </span>
+                        <Wand2 className="w-4 h-4" /> <T v={ui.enhance} />
+                        <T v={presetHints[preprocessPreset]} className="text-xs opacity-60" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {PRESETS.map((preset) => (
@@ -1271,7 +1281,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             key={preset}
                             type="button"
                             onClick={() => setPreprocessPreset(preset)}
-                            title={PRESET_LABELS[preset]?.hint}
+                            title={t(presetHints[preset])}
                             aria-pressed={preprocessPreset === preset}
                             className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                               preprocessPreset === preset
@@ -1282,7 +1292,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             }`}
                           >
                             {preprocessPreset === preset && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-                            {PRESET_LABELS[preset]?.label ?? preset}
+                            <T v={presetNames[preset] ?? preset} />
                           </button>
                         ))}
                       </div>
@@ -1292,11 +1302,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <Crop className="w-4 h-4" aria-hidden="true" />
-                        <span className="uyghur-text">{straightenCopy.label.ug}</span>
-                        <span>{straightenCopy.label.en}</span>
-                        <span className="text-xs opacity-60">{straightenCopy.hint.en}</span>
+                        <T v={straightenCopy.label} />
+                        <T v={straightenCopy.hint} className="text-xs opacity-60" />
                       </label>
-                      <div className="flex flex-wrap gap-2" role="group" aria-label={straightenCopy.label.en}>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={t(straightenCopy.label)}>
                         {[true, false].map((value) => (
                           <button
                             key={String(value)}
@@ -1313,8 +1322,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             }`}
                           >
                             {straightenPage === value && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-                            <span className="uyghur-text">{(value ? straightenCopy.on : straightenCopy.off).ug}</span>
-                            <span>{(value ? straightenCopy.on : straightenCopy.off).en}</span>
+                            <T v={value ? straightenCopy.on : straightenCopy.off} />
                           </button>
                         ))}
                       </div>
@@ -1323,10 +1331,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     {/* Page segmentation mode */}
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
-                        <SlidersHorizontal className="w-4 h-4" /> Text layout
-                        <span className="text-xs opacity-60">
-                          {SEGMENTATION_MODES.find((m) => m.id === segmentationMode)?.hint}
-                        </span>
+                        <SlidersHorizontal className="w-4 h-4" /> <T v={ui.layout} />
+                        <T v={layoutHints[segmentationMode]} className="text-xs opacity-60" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {SEGMENTATION_MODES.map((mode) => (
@@ -1334,7 +1340,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             key={mode.id}
                             type="button"
                             onClick={() => setSegmentationMode(mode.id)}
-                            title={mode.hint}
+                            title={t(layoutHints[mode.id] ?? mode.hint)}
                             aria-pressed={segmentationMode === mode.id}
                             className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                               segmentationMode === mode.id
@@ -1345,7 +1351,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             }`}
                           >
                             {segmentationMode === mode.id && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-                            {mode.label}
+                            <T v={layoutNames[mode.id] ?? mode.label} />
                           </button>
                         ))}
                       </div>
@@ -1354,7 +1360,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
                         <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
-                          <Sun className="w-4 h-4" /> Brightness: {imageAdjustments.brightness}%
+                          <Sun className="w-4 h-4" /> <T v={ui.brightness} />: <span dir="ltr">{imageAdjustments.brightness}%</span>
                         </label>
                         <input
                           type="range"
@@ -1367,7 +1373,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </div>
                       <div>
                         <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
-                          <Contrast className="w-4 h-4" /> Contrast: {imageAdjustments.contrast}%
+                          <Contrast className="w-4 h-4" /> <T v={ui.contrast} />: <span dir="ltr">{imageAdjustments.contrast}%</span>
                         </label>
                         <input
                           type="range"
@@ -1380,7 +1386,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </div>
                       <div>
                         <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
-                          <RotateCcw className="w-4 h-4" /> Rotation: {imageAdjustments.rotation}°
+                          <RotateCcw className="w-4 h-4" /> <T v={ui.rotation} />: <span dir="ltr">{imageAdjustments.rotation}°</span>
                         </label>
                         <input
                           type="range"
@@ -1413,39 +1419,109 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   >
                     <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-amber-500" />
                     <div className="flex-1 text-sm space-y-1">
-                      <p className="uyghur-text font-semibold">
-                        {batchSummary.empty.length + batchSummary.failed.length} بەتتىن تېكىست چىقمىدى
+                      <p className="font-semibold">
+                        <T v={{
+                          ug: fill(ui.batchNoText.ug, { n: batchSummary.empty.length + batchSummary.failed.length }),
+                          en: fill(ui.batchNoText.en, { n: batchSummary.empty.length + batchSummary.failed.length, total: batchSummary.total }),
+                        }} />
+                        {batchSummary.empty.length > 0 && <> · <T v={ui.batchEmpty} />: <span dir="ltr">{pageList(batchSummary.empty)}</span></>}
+                        {batchSummary.failed.length > 0 && <> · <T v={ui.batchFailed} />: <span dir="ltr">{pageList(batchSummary.failed)}</span></>}
                       </p>
-                      <p>
-                        {batchSummary.empty.length + batchSummary.failed.length} of {batchSummary.total} pages gave no text
-                        {batchSummary.empty.length > 0 && <> · empty: {pageList(batchSummary.empty)}</>}
-                        {batchSummary.failed.length > 0 && <> · failed: {pageList(batchSummary.failed)}</>}
-                      </p>
-                      <p className="text-xs opacity-80">
-                        Check that those pages show the scan above. If a page looks blank or the photo is faint, try the
-                        Photo or Scan cleanup, or read it with AI. They stay in the searchable PDF as images.
-                      </p>
+                      <T v={ui.batchAdvice} as="p" className="text-xs opacity-80" />
                     </div>
                     <button
                       type="button"
                       onClick={() => setBatchSummary(null)}
                       className="p-1.5 rounded-lg hover:bg-black/10"
-                      aria-label="Dismiss"
+                      aria-label={t(ui.dismiss)}
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 );
+  const pageRegion = page?.region ?? null;
+  const showingProcessed = showPreprocessedPreview && preprocessInfo;
+  const turnedImage = rotatedCompare && rotatedCompare.source === image && rotatedCompare.angle === compareRotation
+    ? rotatedCompare.url
+    : null;
+  /** The preview shows the page as it will be read (turned, when a rotation is set). */
+  const previewTurned = !compareRotation || Boolean(turnedImage);
+  /** Under the page preview: choose a part of the page to read. */
+  const areaControls = image && !showingProcessed && (
+    <div className="mt-3 flex items-center justify-center gap-2 flex-wrap text-sm" data-testid="area-controls">
+      {selectingArea ? (
+        <>
+          <span className={`flex items-center gap-2 ${textMutedClass}`}>
+            <SquareDashedMousePointer className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+            <T v={areaCopy.hint} />
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectingArea(false)}
+            disabled={!pageRegion}
+            className="min-h-9 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium disabled:opacity-40 flex items-center gap-1.5"
+          >
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+            <T v={areaCopy.done} />
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSelectingArea(false); patchPage(activePage, { region: null }); }}
+            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}
+          >
+            <T v={areaCopy.cancel} />
+          </button>
+        </>
+      ) : pageRegion ? (
+        <>
+          <span className="flex items-center gap-2 px-2.5 py-1 rounded-full text-xs bg-indigo-500/15 text-indigo-300" data-testid="area-selected">
+            <SquareDashedMousePointer className="w-3.5 h-3.5" aria-hidden="true" />
+            <T v={areaCopy.selected} />
+          </span>
+          <button type="button" onClick={() => setSelectingArea(true)} className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}>
+            <T v={areaCopy.change} />
+          </button>
+          <button type="button" onClick={() => patchPage(activePage, { region: null })} className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}>
+            <T v={areaCopy.whole} />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setSelectingArea(true)}
+          disabled={isProcessing}
+          className={`min-h-9 px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 disabled:opacity-40 ${iconButtonClass}`}
+          title={t(areaCopy.select)}
+        >
+          <SquareDashedMousePointer className="w-4 h-4" aria-hidden="true" />
+          <T v={areaCopy.select} />
+        </button>
+      )}
+    </div>
+  );
   const imagePreview = (
                 <div className="relative overflow-hidden rounded-2xl">
-                  {image ? (
+                  {image && !showingProcessed && (selectingArea || pageRegion) ? (
+                    <RegionSelector
+                      src={compareRotation ? (turnedImage ?? image) : image}
+                      alt="Uploaded"
+                      // With a rotation set, boxes are drawn on (and cut from) the
+                      // turned page: until its preview matches this page, show no
+                      // box and allow no drawing, or the box would be measured on
+                      // the unturned image.
+                      region={previewTurned ? pageRegion : null}
+                      editing={selectingArea && previewTurned}
+                      onChange={(next) => patchPage(activePage, { region: next })}
+                      imgClassName={`${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} rounded-xl`}
+                      imgStyle={{ filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)` }}
+                    />
+                  ) : image ? (
                     <img
-                      src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+                      src={showingProcessed ? preprocessInfo.dataUrl : (compareRotation ? (turnedImage ?? image) : image)}
                       alt="Uploaded"
                       className={`w-full ${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} object-contain rounded-xl`}
-                      style={showPreprocessedPreview && preprocessInfo ? undefined : {
+                      style={showingProcessed ? undefined : {
                         filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
-                        transform: `rotate(${imageAdjustments.rotation}deg)`
                       }}
                     />
                   ) : (
@@ -1455,21 +1531,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {page?.render ? (
                         <>
                           <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
-                          <span>Rendering page {activePage + 1}…</span>
+                          <T v={{ ug: fill(ui.rendering.ug, { n: activePage + 1 }), en: fill(ui.rendering.en, { n: activePage + 1 }) }} />
                         </>
                       ) : (
                         <>
                           <FileText className="w-5 h-5" />
-                          <span>Image not kept in history for this page</span>
+                          <T v={ui.noImage} />
                         </>
                       )}
                     </div>
                   )}
                   {showPreprocessedPreview && preprocessInfo && (
                     <span className="absolute top-2 left-2 px-2 py-1 rounded-lg text-[11px] font-medium bg-black/70 text-white backdrop-blur-sm">
-                      What the OCR engine sees
+                      <T v={ui.engineSees} />
                     </span>
                   )}
+                  {areaControls}
                 </div>
   );
   const preprocessBox = preprocessInfo && (
@@ -1477,12 +1554,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <span className="flex items-center gap-2">
                         <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
-                        Enhanced as <strong className="font-semibold">{PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}</strong>
+                        <T v={ui.enhancedAs} /> <strong className="font-semibold"><T v={presetNames[preprocessInfo.preset] ?? preprocessInfo.preset} /></strong>
                         {preprocessInfo.straightened && (
-                          <span data-testid="straightened-note"> · <span className="uyghur-text">{straightenCopy.done.ug}</span> {straightenCopy.done.en}</span>
+                          <span data-testid="straightened-note"> · <T v={straightenCopy.done} /></span>
                         )}
                         {preprocessInfo.skewAngle !== 0 && (
-                          <> · straightened {preprocessInfo.skewAngle.toFixed(1)}°</>
+                          <> · <T v={ui.straightenedBy} /> <span dir="ltr">{preprocessInfo.skewAngle.toFixed(1)}°</span></>
                         )}
                         {ocrResult?.columns > 1 && (
                           <> · {ocrResult.columns} columns, read {['uig', 'ara'].includes(ocrResult.language) ? 'right to left' : 'left to right'}</>
@@ -1496,12 +1573,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             : darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-white hover:bg-slate-200 border border-slate-200'
                         }`}
                       >
-                        {showPreprocessedPreview ? 'Show original' : 'Show processed'}
+                        <T v={showPreprocessedPreview ? ui.showOriginal : ui.showProcessed} />
                       </button>
                     </div>
                     <details className="mt-2">
                       <summary className="cursor-pointer opacity-70 hover:opacity-100">
-                        {preprocessInfo.steps.length} steps applied
+                        <T v={{ ug: fill(ui.stepsApplied.ug, { n: preprocessInfo.steps.length }), en: fill(ui.stepsApplied.en, { n: preprocessInfo.steps.length }) }} />
                       </summary>
                       <ul className="mt-1.5 space-y-0.5 ltr:pl-4 rtl:pr-4 list-disc opacity-80">
                         {preprocessInfo.steps.map((step, i) => (
@@ -1529,14 +1606,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <>
                         <FileText className="w-5 h-5" />
                         {isMultiPage ? (
-                          <>
-                            <span className="uyghur-text">بارلىق بەتلەر</span>
-                            <span className="text-xs opacity-70">All {pages.length} pages</span>
-                          </>
+                          <T v={{ ug: `${ui.allPages.ug} (${pages.length})`, en: `All ${pages.length} pages` }} />
                         ) : (
                           <>
-                            <span className="uyghur-text">تېكىست ئېلىش</span>
-                            <span className="text-xs opacity-70">(Ctrl+Enter)</span>
+                            <T v={ui.extract} />
+                            <kbd dir="ltr" className="text-xs opacity-70 font-sans">Ctrl+Enter</kbd>
                           </>
                         )}
                       </>
@@ -1550,24 +1624,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           ? 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                       }`}
-                      title="Read only the page on screen (Ctrl+Enter)"
+                      title={t(ui.readOne)}
                     >
                       <ScanText className="w-4 h-4" />
-                      <span className="uyghur-text">بۇ بەت</span>
-                      <span className="text-xs opacity-70">Page {activePage + 1}</span>
+                      <T v={{ ug: `${ui.thisPage.ug} (${activePage + 1})`, en: `Page ${activePage + 1}` }} />
                     </button>
                   )}
                 </div>
   );
-  const comparing = docTab === 'compare' && !showBoxEditor;
+  const comparing = docView === 'compare' && !showBoxEditor;
   /** Compare: the page image, scrollable, with zoom and the processed view. */
   const compareImage = (
     <figure className="min-w-0 order-first md:order-last md:sticky md:top-[10rem]" data-testid="compare-image">
       <figcaption className="mb-2 flex items-center justify-between gap-2 flex-wrap">
         <span className={`text-sm flex items-center gap-2 ${textClass}`}>
           <ImageIcon className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-          <span className="uyghur-text">{docTabs.original.ug}</span>
-          <span className={`text-xs ${textMutedClass}`}>{docTabs.original.en}</span>
+          <T v={docTabs.original} />
         </span>
         <span className="flex items-center gap-1.5">
           {preprocessInfo && (
@@ -1580,7 +1652,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               }`}
               title="Show what the OCR engine read (the cleaned-up image)"
             >
-              {showPreprocessedPreview ? 'Show original' : 'Show processed'}
+              <T v={showPreprocessedPreview ? ui.showOriginal : ui.showProcessed} />
             </button>
           )}
           <button
@@ -1618,12 +1690,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             {page?.render ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
-                <span>Rendering page {activePage + 1}…</span>
+                <T v={{ ug: fill(ui.rendering.ug, { n: activePage + 1 }), en: fill(ui.rendering.en, { n: activePage + 1 }) }} />
               </>
             ) : (
               <>
                 <FileText className="w-5 h-5" />
-                <span>Image not kept in history for this page</span>
+                <T v={ui.noImage} />
               </>
             )}
           </div>
@@ -1724,21 +1796,19 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             {/* Once the page has text, a one-line heading, so the work
                 comes up the screen. */}
             <h1 className={`font-bold ${textClass} ${hasResult ? 'text-lg md:text-xl flex items-baseline justify-center gap-x-3 flex-wrap' : 'text-2xl md:text-3xl'}`}>
-              <span lang="ug" className="uyghur-text block">{ocrPageCopy.title.ug}</span>
-              <span lang="en" dir="ltr" className={`block font-medium ${textMutedClass} ${hasResult ? 'text-sm' : 'mt-1 text-sm md:text-base'}`}>{ocrPageCopy.title.en}</span>
+              <T v={ocrPageCopy.title} className="block" />
             </h1>
             {!hasResult && (
               <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
-                <span className="uyghur-text">تىل تاللاڭ ۋە رەسىم يۈكلەڭ</span>
-                <span dir="ltr">Select language and upload images or a PDF</span>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Ctrl+V to paste</span>
+                <T v={ui.pick} />
+                <T v={ui.pasteHint} className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400" />
               </p>
             )}
           </div>
 
           {/* Language Selector */}
           <div className={hasResult ? 'mb-4' : 'mb-6'}>
-            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label="Language of the text">
+            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label={t(ui.textLanguage)}>
               <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
               {languages.map((lang) => {
                 const active = language === lang.code;
@@ -1748,7 +1818,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     type="button"
                     onClick={() => setLanguage(lang.code)}
                     aria-pressed={active}
-                    title={lang.nameEn}
+                    title={uiLang === 'ug' ? lang.nameEn : lang.name}
                     className={`relative min-h-11 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-1.5 transition-[color,transform] duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 ${darkMode ? 'focus-visible:ring-offset-black' : 'focus-visible:ring-offset-white'} ${
                       active
                         ? 'text-white'
@@ -1767,8 +1837,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       />
                     )}
                     {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
-                    <span className="relative uyghur-text">{lang.name}</span>
-                    <span className={`relative text-[11px] ${active ? 'text-white/80' : 'opacity-60'}`}>{lang.nameEn}</span>
+                    <T v={{ ug: lang.name, en: lang.nameEn }} className="relative" />
                   </button>
                 );
               })}
@@ -1797,8 +1866,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     type="button"
                     onClick={() => setDocTab('original')}
                     className={`w-14 h-14 shrink-0 rounded-xl overflow-hidden border flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-100'}`}
-                    title="Show the original page"
-                    aria-label="Show the original page"
+                    title={t(ui.showOriginalPage)}
+                    aria-label={t(ui.showOriginalPage)}
                   >
                     {(page?.thumb || image)
                       ? <img src={page?.thumb || image} alt="" className="w-full h-full object-cover" />
@@ -1806,9 +1875,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </button>
                   <div className="min-w-0 flex-1">
                     <p className={`text-sm font-medium truncate ${textClass}`} dir="auto">{documentName || 'image'}</p>
-                    <p className={`text-xs ${textMutedClass}`} dir="ltr" style={{ textAlign: 'right' }}>
-                      {isMultiPage ? `${processedCount} of ${pages.length} pages read` : 'Page read'}
-                      {preprocessInfo && ` · ${PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}`}
+                    <p className={`text-xs ${textMutedClass}`}>
+                      <T v={isMultiPage
+                        ? { ug: fill(ui.pagesRead.ug, { done: processedCount, total: pages.length }), en: fill(ui.pagesRead.en, { done: processedCount, total: pages.length }) }
+                        : ui.pageRead} />
+                      {preprocessInfo && <> · <T v={presetNames[preprocessInfo.preset] ?? preprocessInfo.preset} /></>}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1820,11 +1891,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           onClick={() => (isMultiPage ? processAllPages() : processImage())}
                           disabled={!isMultiPage && !image}
                           className={`min-h-10 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 border transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/15 bg-white/5 hover:bg-white/10 text-gray-100' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'}`}
-                          title={isMultiPage ? 'Read every page again' : 'Read the page again (Ctrl+Enter), e.g. after changing the language or Image Tools'}
+                          title={t(isMultiPage ? ui.readAll : ui.readAgainTitle)}
                         >
                           <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                          <span className="uyghur-text">{isMultiPage ? sourceBar.allPages.ug : sourceBar.readAgain.ug}</span>
-                          <span className="text-xs opacity-70">{isMultiPage ? `All ${pages.length} pages` : sourceBar.readAgain.en}</span>
+                          <T v={isMultiPage ? { ug: `${sourceBar.allPages.ug} (${pages.length})`, en: `All ${pages.length} pages` } : sourceBar.readAgain} />
                         </button>
                         {isMultiPage && (
                           <button
@@ -1832,11 +1902,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             onClick={processImage}
                             disabled={!image}
                             className={`min-h-10 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 border transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/15 bg-white/5 hover:bg-white/10 text-gray-100' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'}`}
-                            title="Read only the page on screen (Ctrl+Enter)"
+                            title={t(ui.readOne)}
                           >
                             <ScanText className="w-4 h-4" aria-hidden="true" />
-                            <span className="uyghur-text">بۇ بەت</span>
-                            <span className="text-xs opacity-70">Page {activePage + 1}</span>
+                            <T v={{ ug: `${ui.thisPage.ug} (${activePage + 1})`, en: `Page ${activePage + 1}` }} />
                           </button>
                         )}
                       </div>
@@ -1886,14 +1955,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </div>
                   <div>
                     <h2 className={`font-semibold flex items-center gap-2 ${textClass}`}>
-                      <span className="uyghur-text">نەتىجە</span>
+                      <T v={ui.result} />
                       {isMultiPage && (
                         <span className={`flex items-center gap-1 text-xs font-normal ${textMutedClass}`} dir="ltr">
                           <button
                             onClick={() => setActivePage((i) => Math.max(0, i - 1))}
                             disabled={activePage === 0}
                             className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
-                            title="Previous page ([)"
+                            title={`${t({ ug: 'ئالدىنقى بەت', en: 'Previous page' })} ([)`}
                           >
                             <ChevronLeft className="w-3.5 h-3.5" />
                           </button>
@@ -1902,7 +1971,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             onClick={() => setActivePage((i) => Math.min(pages.length - 1, i + 1))}
                             disabled={activePage === pages.length - 1}
                             className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
-                            title="Next page (])"
+                            title={`${t({ ug: 'كېيىنكى بەت', en: 'Next page' })} (])`}
                           >
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
@@ -1910,14 +1979,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       )}
                     </h2>
                     <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
-                      <span>{wordCount} words</span>
+                      <T v={{ ug: fill(ui.words.ug, { n: wordCount }), en: fill(ui.words.en, { n: wordCount }) }} />
                       <span>•</span>
-                      <span>{charCount} chars</span>
+                      <T v={{ ug: fill(ui.chars.ug, { n: charCount }), en: fill(ui.chars.en, { n: charCount }) }} />
                       {confidence !== null && confidence !== undefined && (
                         <>
                           <span>•</span>
                           <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
-                            {confidence}% confidence
+                            <T v={{ ug: fill(ui.confidence.ug, { n: confidence }), en: fill(ui.confidence.en, { n: confidence }) }} />
                           </span>
                         </>
                       )}
@@ -1939,7 +2008,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onClick={() => stepEdit(-1)}
                     disabled={!canUndo(pageHistory)}
                     className={`p-2.5 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed ${iconButtonClass}`}
-                    title={`${EDIT_LABELS_UG.undo} · Undo the last change (Ctrl+Z outside the text box)`}
+                    title={t(ui.undoTitle)}
                     aria-label="Undo"
                   >
                     <Undo className="w-4 h-4 rtl:-scale-x-100" />
@@ -1949,7 +2018,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onClick={() => stepEdit(1)}
                     disabled={!canRedo(pageHistory)}
                     className={`p-2.5 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed ${iconButtonClass}`}
-                    title={`${EDIT_LABELS_UG.redo} · Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)`}
+                    title={t(ui.redoTitle)}
                     aria-label="Redo"
                   >
                     <Redo className="w-4 h-4 rtl:-scale-x-100" />
@@ -1962,7 +2031,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         ? 'bg-indigo-500 text-white'
                         : iconButtonClass
                     }`}
-                    title="Text-to-Speech"
+                    title={t(ui.speak)}
                   >
                     {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
@@ -1976,7 +2045,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     }`}
                   >
                     {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span className="text-sm">{copied ? 'Copied!' : formatted ? 'Copy original' : 'Copy'}</span>
+                    <T v={copied ? ui.copied : formatted ? ui.copyOriginal : ui.copy} className="text-sm" />
                   </button>
 <ExportMenu
                     darkMode={darkMode}
@@ -1993,14 +2062,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 <button
                     onClick={shareToWhatsApp}
                     className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
-                    title="Share to WhatsApp"
+                    title={t(ui.whatsapp)}
                   >
                     <MessageCircle className="w-4 h-4" />
                   </button>
                   <button
                     onClick={shareToTelegram}
                     className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
-                    title="Share to Telegram"
+                    title={t(ui.telegram)}
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -2013,15 +2082,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     in a right-to-left page, on top on a phone). */}
                 <div
                   data-testid="document-pane"
-                  data-view={comparing ? 'compare' : docTab}
+                  data-view={comparing ? 'compare' : docView}
                   className={`${comparing ? 'lg:col-span-12 2xl:col-span-8' : 'lg:col-span-7'} min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 ${cardClass}`}
                 >
                   <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
                     <TabBar
                       idPrefix="doc"
-                      label="Show the text or the page"
+                      label={t(ui.docTabsLabel)}
                       darkMode={darkMode}
-                      value={showBoxEditor ? 'edit' : docTab}
+                      value={showBoxEditor ? 'edit' : docView}
                       onChange={chooseDocTab}
                       tabs={[
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
@@ -2038,7 +2107,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div className="flex items-center gap-2 flex-wrap">
                       {isEdited && (
                         <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
-                          <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                          <T v={ui.edited} />
                         </span>
                       )}
                       {ocrResult?.lines?.length > 0 && preprocessInfo && (
@@ -2049,35 +2118,33 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         className={showBoxEditor
                           ? `${editButtonBase} border-indigo-500 bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25`
                           : editButtonClass}
-                        title="Fix words one by one on the page image"
+                        title={t(ui.fixOnImageTitle)}
                       >
                         <ScanText className="w-4 h-4" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.onImage}</span>
-                        <span className="text-xs opacity-70">Fix on image</span>
+                        <T v={ui.fixOnImage} />
                       </button>
                     )}
                       {isEdited && (
                       <button
                         type="button"
                         onClick={() => {
-                          if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
+                          if (window.confirm(t(ui.restoreConfirm))) {
                             setText(ocrResult.text, 'restore');
                           }
                         }}
                         className={editButtonClass}
-                        title="Restore the text as it was recognised"
+                        title={t(ui.restoreTitle)}
                       >
                         <Undo2 className="w-4 h-4" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.restore}</span>
-                        <span className="text-xs opacity-70">Restore</span>
+                        <T v={ui.restore} />
                       </button>
                     )}
                       <button
                         type="button"
                         onClick={() => openGuide('edit')}
                         className={`p-2.5 rounded-xl transition-all ${darkMode ? 'text-indigo-300 hover:bg-white/10' : 'text-indigo-600 hover:bg-indigo-50'}`}
-                        title="قانداق ئىشلىتىمەن؟ · How do I edit?"
-                        aria-label="How do I edit the text?"
+                        title={t(ui.howToEdit)}
+                        aria-label={t(ui.howToEdit)}
                       >
                         <CircleHelp className="w-4 h-4" />
                       </button>
@@ -2092,7 +2159,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     id={comparing ? 'doc-panel-compare' : 'doc-panel-edit'}
                     role="tabpanel"
                     aria-labelledby={comparing ? 'doc-tab-compare' : 'doc-tab-edit'}
-                    hidden={showBoxEditor || (docTab !== 'edit' && docTab !== 'compare')}
+                    hidden={showBoxEditor || (docView !== 'edit' && docView !== 'compare')}
                     className={comparing ? 'grid grid-cols-1 md:grid-cols-2 gap-4 items-start' : ''}
                     data-testid={comparing ? 'compare-view' : undefined}
                   >
@@ -2122,7 +2189,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 />
               )}
                     <div hidden={Boolean(formatted)}>
-                      <label htmlFor="result-text" className="sr-only">{EDIT_LABELS_UG.edit} · Extracted text, editable</label>
+                      <label htmlFor="result-text" className="sr-only">{t(ui.editLabel)}</label>
 <div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
                   darkMode ? 'bg-black/40 border-white/15 hover:border-white/30' : 'bg-white border-slate-300 hover:border-slate-400'
                 }`}>
@@ -2131,21 +2198,20 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     ref={textAreaRef}
                     value={text}
                     onChange={(e) => setText(e.target.value, 'typing')}
-                    placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                    placeholder={isMultiPage && !text ? fill(t(ui.notReadYet), { n: activePage + 1 }) : undefined}
                     className={`w-full ${comparing ? 'h-[60vh] md:h-[calc(100vh-19rem)]' : 'h-[55vh]'} min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"
                     spellCheck={false}
                   />
                 </div>
                       <p className={`mt-2 text-xs flex flex-wrap gap-x-2 ${textMutedClass}`}>
-                        <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span>
-                        <span dir="ltr">Click the text to edit it directly</span>
+                        <T v={ui.editHint} />
                       </p>
                     </div>
                     </div>
                   </div>
 
-                  {hasFlagged && docTab === 'flagged' && !showBoxEditor && (
+                  {hasFlagged && docView === 'flagged' && !showBoxEditor && (
                     <div id="doc-panel-flagged" role="tabpanel" aria-labelledby="doc-tab-flagged">
                       {/* What the two kinds of marks mean, with their counts. */}
                       <div className={`mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${textMutedClass}`} data-testid="flagged-legend">
@@ -2153,27 +2219,23 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <span className="flex items-center gap-2">
                             <span className="w-6 border-b-2 border-dotted border-red-400" aria-hidden="true" />
                             <span className="tabular-nums font-semibold text-red-400">{imlaCheck.activePageIssues.length}</span>
-                            <span className="uyghur-text">{flaggedLegend.spelling.ug}</span>
-                            <span>{flaggedLegend.spelling.en}</span>
+                            <T v={flaggedLegend.spelling} />
                           </span>
                         ) : (
                           <span className="flex items-center gap-2">
-                            <span className="uyghur-text">{flaggedLegend.runCheck.ug}</span>
-                            <span dir="ltr">· {flaggedLegend.runCheck.en}</span>
+                            <T v={flaggedLegend.runCheck} />
                           </span>
                         )}
                         {unsure.length > 0 && (
                           <span className="flex items-center gap-2" title={`Words the engine read with under ${UNSURE_BELOW}% confidence`}>
                             <span className="w-6 border-b-2 border-dotted border-amber-400" aria-hidden="true" />
                             <span className="tabular-nums font-semibold text-amber-400">{unsure.length}</span>
-                            <span className="uyghur-text">{flaggedLegend.unsure.ug}</span>
-                            <span>{flaggedLegend.unsure.en}</span>
+                            <T v={flaggedLegend.unsure} />
                           </span>
                         )}
                         {unsure.length > 0 && (
                           <span className="flex items-center gap-2 opacity-80">
-                            <span className="uyghur-text">{flaggedLegend.unsureHint.ug}</span>
-                            <span dir="ltr">· {flaggedLegend.unsureHint.en}</span>
+                            <T v={flaggedLegend.unsureHint} />
                           </span>
                         )}
                       </div>
@@ -2185,7 +2247,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         unsure={unsure}
                         onPickUnsure={pickUnsure}
                         darkMode={darkMode}
-                        emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                        emptyLabel={isMultiPage ? fill(t(ui.notReadYet), { n: activePage + 1 }) : undefined}
                       />
                     </div>
                   )}
@@ -2194,7 +2256,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     id="doc-panel-original"
                     role="tabpanel"
                     aria-labelledby="doc-tab-original"
-                    hidden={showBoxEditor || docTab !== 'original'}
+                    hidden={showBoxEditor || docView !== 'original'}
                     className="space-y-3"
                   >
                     {imagePreview}
@@ -2215,7 +2277,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 >
                   <TabBar
                     idPrefix="tools"
-                    label="Tools for the text"
+                    label={t(ui.toolTabsLabel)}
                     darkMode={darkMode}
                     value={toolTab}
                     onChange={setToolTab}
@@ -2264,11 +2326,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           mode={readingMode}
                           onChange={(mode) => { setReadingMode(mode); setDocTab((tab) => (tab === 'compare' ? tab : 'edit')); }}
                           darkMode={darkMode}
-                          pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
+                          pageLabel={isMultiPage ? t({ ug: `${activePage + 1}-بەت`, en: `page ${activePage + 1}` }) : null}
                           onHelp={() => openGuide('reading')}
                         />
                       ) : (
-                        <p className={`p-4 text-sm ${textMutedClass}`}>Read this page first.</p>
+                        <T v={ui.readFirst} as="p" className={`p-4 text-sm ${textMutedClass}`} />
                       )}
                     </div>
                     {aiAvailability?.available && (
@@ -2294,13 +2356,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             <div className="flex items-center justify-between mb-4">
               <h3 className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
                 <History className="w-5 h-5 text-indigo-400" />
-                <span className="uyghur-text">تارىخ</span>
+                <T v={ui.historyTitle} />
               </h3>
               <div className="flex gap-2">
                 <button
                   onClick={() => historyImportRef.current?.click()}
                   className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
-                  title="Import history (.json)"
+                  title={t(ui.historyImport)}
+                  aria-label={t(ui.historyImport)}
                 >
                   <FileUp className="w-4 h-4" />
                 </button>
@@ -2316,14 +2379,16 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <button
                       onClick={exportHistoryFile}
                       className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
-                      title="Export history (.json) — readable by both UyghurAI OCR apps"
+                      title={t(ui.historyExport)}
+                      aria-label={t(ui.historyExport)}
                     >
                       <FileDown className="w-4 h-4" />
                     </button>
                     <button
                       onClick={clearHistory}
                       className="p-2 rounded-lg text-red-400 hover:bg-red-500/10"
-                      title="Clear history"
+                      title={t(ui.historyClear)}
+                      aria-label={t(ui.historyClear)}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2342,7 +2407,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             )}
             <div className="overflow-y-auto max-h-[60vh] space-y-3">
               {history.length === 0 ? (
-                <p className={`text-center py-8 ${textMutedClass}`}>No history yet</p>
+                <T v={ui.historyEmpty} as="p" className={`text-center py-8 ${textMutedClass}`} />
               ) : (
                 history.map((entry) => (
                   <div
@@ -2366,7 +2431,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         </p>
                         <p className={`text-xs mt-1 ${textMutedClass}`}>
                           {new Date(entry.createdAt).toLocaleString()}
-                          {entry.pages?.length > 1 && ` · ${entry.pages.length} pages`}
+                          {entry.pages?.length > 1 && <> · <T v={{ ug: fill(ui.pagesCount.ug, { n: entry.pages.length }), en: fill(ui.pagesCount.en, { n: entry.pages.length }) }} /></>}
                         </p>
                       </div>
                     </div>
