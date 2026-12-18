@@ -28,7 +28,7 @@
  * from this origin (`npm run vendor:tesseract`) or the public CDN.
  */
 
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL_CACHE = `uyghur-ocr-shell-${VERSION}`;
 const ASSET_CACHE = `uyghur-ocr-assets-${VERSION}`;
 const ENGINE_CACHE = 'uyghur-ocr-engine-v1';

@@ -1,30 +1,12 @@
-import React, { useRef, useState } from "react";
-import { motion } from "motion/react";
+import { useRef, useState } from "react";
 import { Upload, Camera } from "lucide-react";
-import { useDropzone } from "react-dropzone";
 import { cn } from "../utils/cn";
 import { T } from '../i18n/language';
 
-const mainVariant = {
-  initial: {
-    x: 0,
-    y: 0,
-  },
-  animate: {
-    x: 20,
-    y: -20,
-    opacity: 0.9,
-  },
-};
-
-const secondaryVariant = {
-  initial: {
-    opacity: 0,
-  },
-  animate: {
-    opacity: 1,
-  },
-};
+/** What can be opened: images and PDFs (by type, or by name when the type is missing). */
+function isAccepted(file) {
+  return file.type.startsWith('image/') || file.type === 'application/pdf' || /\.(png|jpe?g|webp|pdf)$/i.test(file.name);
+}
 
 export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
   const [files, setFiles] = useState([]);
@@ -39,28 +21,30 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
     fileInputRef.current?.click();
   };
 
-  const { getRootProps, isDragActive } = useDropzone({
-    // Several images become several pages; a PDF becomes one page per sheet.
-    multiple: true,
-    noClick: true,
-    // The upload card around this also accepts drops; without this a drop
-    // here would be handled twice.
-    noDragEventsBubbling: true,
-    accept: {
-      'image/*': ['.png', '.jpg', '.jpeg', '.webp'],
-      'application/pdf': ['.pdf'],
+  // Drag and drop. Several images become several pages; a PDF becomes one
+  // page per sheet. The upload card around this also accepts drops, so the
+  // events stop here, or a drop would be handled twice.
+  const [isDragActive, setDragActive] = useState(false);
+  const dragProps = {
+    onDragEnter: (e) => { e.preventDefault(); e.stopPropagation(); setDragActive(true); },
+    onDragOver: (e) => { e.preventDefault(); e.stopPropagation(); },
+    onDragLeave: (e) => {
+      e.stopPropagation();
+      if (!e.currentTarget.contains(e.relatedTarget)) setDragActive(false);
     },
-    onDrop: handleFileChange,
-    onDropRejected: (error) => {
-      console.log(error);
+    onDrop: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDragActive(false);
+      const dropped = Array.from(e.dataTransfer?.files ?? []).filter(isAccepted);
+      if (dropped.length) handleFileChange(dropped);
     },
-  });
+  };
 
   return (
-    <div className="w-full" {...getRootProps()}>
-      <motion.div
+    <div className="w-full" {...dragProps}>
+      <div
         onClick={handleClick}
-        whileHover="animate"
         className="group/file relative block w-full cursor-pointer overflow-hidden rounded-2xl p-8"
       >
         <input
@@ -84,111 +68,86 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
           </p>
           <p className={cn(
             "relative z-20 mt-2 font-sans text-sm",
-            darkMode ? "text-neutral-400" : "text-neutral-500"
+            darkMode ? "text-neutral-400" : "text-neutral-600"
           )}>
             <T v={{ ug: 'PNG، JPG، WebP، PDF • كۆپ بەت • Ctrl+V بىلەن چاپلاش', en: 'PNG, JPG, WebP, PDF • multiple pages • Ctrl+V to paste' }} />
           </p>
           <div className="relative mx-auto mt-8 w-full max-w-xl">
             {files.length > 0 &&
               files.map((file, idx) => (
-                <motion.div
+                <div
                   key={"file" + idx}
-                  layoutId={idx === 0 ? "file-upload" : "file-upload-" + idx}
                   className={cn(
-                    "relative z-40 mx-auto mt-4 flex w-full flex-col items-start justify-start overflow-hidden rounded-xl p-4 md:h-24",
+                    "animate-fade-in relative z-40 mx-auto mt-4 flex w-full flex-col items-start justify-start overflow-hidden rounded-xl p-4 md:h-24",
                     "shadow-sm",
                     darkMode ? "bg-neutral-900 border border-neutral-800" : "bg-white border border-neutral-200"
                   )}
                 >
                   <div className="flex w-full items-center justify-between gap-4">
-                    <motion.p
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      layout
+                    <p
                       className={cn(
                         "max-w-xs truncate text-base",
                         darkMode ? "text-neutral-300" : "text-neutral-700"
                       )}
                     >
                       {file.name}
-                    </motion.p>
-                    <motion.p
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      layout
+                    </p>
+                    <p
                       className={cn(
                         "w-fit shrink-0 rounded-lg px-2 py-1 text-sm",
                         darkMode ? "bg-neutral-800 text-white" : "bg-neutral-100 text-neutral-600"
                       )}
                     >
                       {(file.size / (1024 * 1024)).toFixed(2)} MB
-                    </motion.p>
+                    </p>
                   </div>
 
                   <div className={cn(
                     "mt-2 flex w-full flex-col items-start justify-between text-sm md:flex-row md:items-center",
                     darkMode ? "text-neutral-400" : "text-neutral-600"
                   )}>
-                    <motion.p
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      layout
+                    <p
                       className={cn(
                         "rounded-md px-1 py-0.5",
                         darkMode ? "bg-neutral-800" : "bg-gray-100"
                       )}
                     >
                       {file.type}
-                    </motion.p>
+                    </p>
 
-                    <motion.p
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      layout
-                    >
+                    <p>
                       modified {new Date(file.lastModified).toLocaleDateString()}
-                    </motion.p>
+                    </p>
                   </div>
-                </motion.div>
+                </div>
               ))}
             {!files.length && (
-              <motion.div
-                layoutId="file-upload"
-                variants={mainVariant}
-                transition={{
-                  type: "spring",
-                  stiffness: 300,
-                  damping: 20,
-                }}
+              <div
                 className={cn(
                   "relative z-40 mx-auto mt-4 flex h-32 w-full max-w-[8rem] items-center justify-center rounded-xl group-hover/file:shadow-2xl",
+                  "transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.3,1.4,0.5,1)] group-hover/file:translate-x-5 group-hover/file:-translate-y-5 group-hover/file:opacity-90 motion-reduce:transition-none",
                   "shadow-[0px_10px_50px_rgba(0,0,0,0.1)]",
                   darkMode ? "bg-neutral-900 border border-neutral-800" : "bg-white border border-neutral-200"
                 )}
               >
                 {isDragActive ? (
-                  <motion.p
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="flex flex-col items-center text-indigo-500"
-                  >
+                  <p className="animate-fade-in flex flex-col items-center text-indigo-500">
                     <T v={{ ug: 'تاشلاڭ', en: 'Drop' }} className="text-sm" />
                     <Upload className="h-5 w-5 mt-1" />
-                  </motion.p>
+                  </p>
                 ) : (
                   <Upload className={cn(
                     "h-5 w-5",
                     darkMode ? "text-neutral-300" : "text-neutral-600"
                   )} />
                 )}
-              </motion.div>
+              </div>
             )}
 
             {!files.length && (
-              <motion.div
-                variants={secondaryVariant}
-                className="absolute inset-0 z-30 mx-auto mt-4 flex h-32 w-full max-w-[8rem] items-center justify-center rounded-xl border border-dashed border-indigo-500 bg-transparent opacity-0"
-              ></motion.div>
+              <div
+                className="absolute inset-0 z-30 mx-auto mt-4 flex h-32 w-full max-w-[8rem] items-center justify-center rounded-xl border border-dashed border-indigo-500 bg-transparent opacity-0 transition-opacity duration-300 group-hover/file:opacity-100"
+              ></div>
             )}
           </div>
 
@@ -223,7 +182,7 @@ export function FileUpload({ onChange, darkMode = false, onCameraClick }) {
             )}
           </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

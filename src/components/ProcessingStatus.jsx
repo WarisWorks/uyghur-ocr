@@ -72,7 +72,7 @@ export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
         <span className="min-w-0 flex-1 flex flex-col leading-tight">
           <T v={stage} className={`text-base md:text-lg ${darkMode ? 'text-white/90' : 'text-slate-800'}`} />
           {batch && (
-            <span className={`text-xs ${darkMode ? 'text-white/50' : 'text-slate-500'}`}>
+            <span className={`text-xs ${darkMode ? 'text-white/50' : 'text-slate-600'}`}>
               <T v={batch.done != null
                 ? {
                   ug: `${batch.total} بەتتىن ${batch.done} سى تامام${batch.active?.length > 1 ? ` · بىراقلا ${batch.active.length} بەت ئوقۇلىۋاتىدۇ` : ''}`,
@@ -82,7 +82,7 @@ export default function ProcessingStatus({ phase, progress, batch, darkMode }) {
             </span>
           )}
           {phase === 'load' && (
-            <T v={FIRST_LOAD} className={`mt-1 text-[11px] leading-snug ${darkMode ? 'text-white/40' : 'text-slate-400'}`} />
+            <T v={FIRST_LOAD} className={`mt-1 text-[11px] leading-snug ${darkMode ? 'text-white/60' : 'text-slate-600'}`} />
           )}
         </span>
 

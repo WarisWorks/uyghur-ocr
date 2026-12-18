@@ -11,7 +11,9 @@ import { T } from '../../i18n/language';
  */
 export default function Hero({ darkMode, header, onLearnMore }) {
   return (
-    <section className="relative h-[70vh] min-h-[500px] w-full overflow-hidden">
+    // A named region, so everything in the hero (the header over the video
+    // too) sits in a landmark for screen-reader navigation.
+    <section id="content" tabIndex={-1} aria-labelledby="hero-title" className="focus:outline-none relative h-[70vh] min-h-[500px] w-full overflow-hidden">
       {/* Video Background */}
       <video
         key={darkMode ? 'dark' : 'light'}
@@ -52,7 +54,7 @@ export default function Hero({ darkMode, header, onLearnMore }) {
           <T v={copy.badge} />
         </div>
 
-        <h1 className={`text-3xl md:text-5xl font-bold mb-3 leading-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
+        <h1 id="hero-title" className={`text-3xl md:text-5xl font-bold mb-3 leading-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
           <T v={copy.title} />
         </h1>
 

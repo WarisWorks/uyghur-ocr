@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import { motion } from 'motion/react';
 import { T } from '@/i18n/language';
+import { useGlide } from './useGlide';
 
 /**
  * A row of tabs with a highlight that glides to the chosen one.
@@ -22,6 +22,9 @@ import { T } from '@/i18n/language';
  */
 export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true, className = '' }) {
   const refs = useRef({});
+  const listRef = useRef(null);
+  const highlightRef = useRef(null);
+  useGlide(listRef, highlightRef, `#${CSS.escape(`${idPrefix}-tab-${value}`)}`);
 
   const onKeyDown = (event) => {
     const index = tabs.findIndex((t) => t.id === value);
@@ -46,13 +49,21 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
 
   return (
     <div
+      ref={listRef}
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`flex flex-wrap items-stretch gap-1 rounded-2xl p-1 ${
+      className={`relative flex flex-wrap items-stretch gap-1 rounded-2xl p-1 ${
         darkMode ? 'bg-black/40 border border-white/10' : 'bg-slate-100 border border-slate-200'
       } ${className}`}
     >
+      {/* One highlight that glides to the chosen tab. */}
+      <span
+        ref={highlightRef}
+        className="glide absolute top-0 left-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/25 pointer-events-none"
+        style={{ opacity: 0 }}
+        aria-hidden="true"
+      />
       {tabs.map((tab) => {
         const active = tab.id === value;
         const Icon = tab.icon;
@@ -74,14 +85,6 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
                 : darkMode ? 'text-gray-400 hover:text-gray-100 hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
             }`}
           >
-            {active && (
-              <motion.span
-                layoutId={`${idPrefix}-tab-highlight`}
-                className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/25"
-                transition={{ type: 'spring', bounce: 0.18, duration: 0.4 }}
-                aria-hidden="true"
-              />
-            )}
             {Icon && <Icon className="relative w-5 h-5 shrink-0" aria-hidden="true" />}
             <T v={tab} className="relative text-base leading-tight" />
             {tab.badge != null && tab.badge !== 0 && (

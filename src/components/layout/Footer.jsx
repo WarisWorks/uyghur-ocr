@@ -27,14 +27,14 @@ export default function Footer({ darkMode }) {
             className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-300 hover:scale-110 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
               darkMode
                 ? `bg-white/5 text-gray-500 border border-white/5 ${hoverClass}`
-                : `bg-slate-100 text-slate-500 border border-slate-200 ${hoverClass}`
+                : `bg-slate-100 text-slate-600 border border-slate-200 ${hoverClass}`
             }`}
           >
             <Icon className="w-5 h-5" aria-hidden="true" />
           </a>
         ))}
       </div>
-      <nav aria-label={t(NETWORK)} className="mt-5 flex flex-wrap justify-center gap-3 text-sm text-slate-500">
+      <nav aria-label={t(NETWORK)} className={`mt-5 flex flex-wrap justify-center items-center gap-x-1 gap-y-1 text-sm ${darkMode ? "text-slate-400" : "text-slate-600"} [&>a]:px-2 [&>a]:py-2.5 [&>a]:rounded-lg [&>strong]:px-2`}>
         <T v={NETWORK} as="strong" />
         <a href="https://www.idirak.com/">Idirak</a>
         <a href="https://www.idirak.com/projects">Projects</a>

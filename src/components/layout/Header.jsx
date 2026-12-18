@@ -25,12 +25,13 @@ export default function Header({
         ? 'absolute top-0 left-0 right-0 z-40'
         : `sticky top-0 z-40 backdrop-blur-xl border-b ${darkMode ? 'bg-black/80 border-white/10' : 'bg-white/80 border-slate-200'}`}
     >
-      <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-2">
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to={ROUTES.home}
             className={`flex items-center gap-3 rounded-xl ${focusRing} focus-visible:ring-offset-0`}
-            aria-label={t(copy.homeLink)}
+            // The visible name first, so voice control ("click Uyghur OCR") finds it.
+            aria-label={`Uyghur OCR — ${t(copy.homeLink)}`}
           >
             <span className="w-10 h-10 shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
               <Sparkles className="w-5 h-5 text-white" aria-hidden="true" />
@@ -52,18 +53,18 @@ export default function Header({
           <Link
             to={ROUTES.ocr}
             aria-current={onOcr ? 'page' : undefined}
-            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-semibold transition-all ${focusRing} focus-visible:ring-offset-0 ${
+            className={`min-h-10 px-2.5 sm:px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-semibold transition-all ${focusRing} focus-visible:ring-offset-0 ${
               onOcr ? 'border border-indigo-500 bg-gradient-to-r from-indigo-600 to-purple-600 text-white' : pill
             }`}
           >
             <ScanText className="w-4 h-4" aria-hidden="true" />
             <span className="hidden md:inline"><T v={copy.ocrLink} /></span>
-            <span className="md:hidden">OCR</span>
+            <span className="sr-only min-[400px]:not-sr-only md:hidden">OCR</span>
           </Link>
           <button
             type="button"
             onClick={onGuide}
-            className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-medium transition-all ${focusRing} focus-visible:ring-offset-0 ${pill}`}
+            className={`min-h-10 min-w-10 px-2.5 sm:px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-sm font-medium transition-all ${focusRing} focus-visible:ring-offset-0 ${pill}`}
             title={t(copy.guideTitle)}
           >
             <CircleHelp className="w-4 h-4" aria-hidden="true" />

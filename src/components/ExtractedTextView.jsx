@@ -117,7 +117,7 @@ export default function ExtractedTextView({
           )))}
         </p>
       ) : (
-        <p className={`text-sm text-center py-16 ${darkMode ? 'text-gray-500' : 'text-slate-500'}`}>{emptyLabel}</p>
+        <p className={`text-sm text-center py-16 ${darkMode ? 'text-gray-400' : 'text-slate-600'}`}>{emptyLabel}</p>
       )}
     </div>
   );

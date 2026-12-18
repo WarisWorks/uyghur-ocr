@@ -6,16 +6,30 @@ import {
   checkWords, findIssues, lookupForm, replaceAll, uniqueWords, IMLA_SITE_URL, ImlaError,
 } from '../imla/client';
 import { userDictionary } from '../correction';
+import { T, useT } from '../i18n/language';
+import { imla as copy, fill, plural } from '../content/ocr';
 
 /** How many distinct misspelled words to list before "Show more". */
 const PAGE_SIZE = 40;
 
 const SOURCE_LABELS = {
-  explicit: 'Known misspelling',
-  script: 'Look-alike letter',
-  dictionary: 'Not in dictionary',
-  unknown: 'Not in dictionary',
+  explicit: copy.sources.explicit,
+  script: copy.sources.script,
+  dictionary: copy.sources.dictionary,
+  unknown: copy.sources.dictionary,
 };
+
+/** An Imla error as a {ug, en} pair where we know it, else the service's own words. */
+function errorMessage(caught) {
+  if (!(caught instanceof ImlaError)) return copy.failed;
+  if (caught.message.startsWith('Could not reach')) return copy.unreachable;
+  // The service answered but not with results (down, or refusing): say so
+  // in the interface language, with its status for anyone reporting it.
+  if (caught.status) {
+    return { ug: fill(copy.serviceDown.ug, { status: caught.status }), en: fill(copy.serviceDown.en, { status: caught.status }) };
+  }
+  return copy.failed;
+}
 
 function useDictionaryVersion() {
   return useSyncExternalStore(
@@ -93,7 +107,7 @@ export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
         setStatus(results ? 'done' : 'idle');
         return;
       }
-      setError(caught instanceof ImlaError ? caught.message : 'The spelling check failed. Please try again.');
+      setError(errorMessage(caught));
       setStatus('error');
     }
   };
@@ -195,6 +209,7 @@ export default function ImlaSpellPanel({
     summary, hasText, hasResults, checking, stale, runCheck, cancel, fixWord, ignoreWord, learnWord,
     focus, setFocus,
   } = check;
+  const t = useT();
   const listRef = useRef(null);
 
   // A word clicked in the extracted text: bring its entry into view, showing
@@ -212,8 +227,9 @@ export default function ImlaSpellPanel({
     item?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [focusedIndex, focus, shown, setShown]);
 
+  const [aboutBefore, aboutAfter] = t(copy.about).split('{link}');
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const cardClass = darkMode ? 'bg-white/5' : 'bg-white border border-slate-200';
   const chipClass = darkMode
     ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
@@ -236,15 +252,14 @@ export default function ImlaSpellPanel({
         <div className="min-w-0">
           <p className={`text-sm flex items-center gap-2 ${textClass}`}>
             <SpellCheck className="w-4 h-4 text-emerald-500" />
-            <span className="font-medium">Imla spelling check</span>
-            <span className={`text-xs ${mutedClass}`} dir="rtl" lang="ug">ئىملا تەكشۈرۈش</span>
+            <T v={copy.title} className="font-medium" />
           </p>
-          <p dir="ltr" className={`mt-0.5 text-[11px] ${mutedClass}`}>
-            Checks the Uyghur words against{' '}
+          <p className={`mt-0.5 text-[11px] ${mutedClass}`}>
+            {aboutBefore}
             <a href={IMLA_SITE_URL} target="_blank" rel="noopener noreferrer" className="underline hover:text-indigo-400">
-              Imla
+              {t(copy.imlaName)}
             </a>
-            &apos;s 441,000-word dictionary. Only the distinct words are sent to imla.idirak.com, never the image.
+            {aboutAfter}
           </p>
         </div>
 
@@ -253,24 +268,24 @@ export default function ImlaSpellPanel({
             <button
               type="button"
               onClick={onToggleLayout}
-              title={sideBySide ? 'Show the results under the page again' : 'Show the results next to the page image, to compare'}
+              title={t(sideBySide ? copy.stackedTitle : copy.sideBySideTitle)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 ${chipClass}`}
             >
               {sideBySide ? <Rows2 className="w-3.5 h-3.5" /> : <Columns2 className="w-3.5 h-3.5" />}
-              {sideBySide ? 'Stacked' : 'Side by side'}
+              <T v={sideBySide ? copy.stacked : copy.sideBySide} />
             </button>
           )}
           {isMultiPage && (
             <div
               className={`flex items-center gap-0.5 rounded-lg p-0.5 ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
               role="group"
-              aria-label="Pages to check"
+              aria-label={t(copy.pagesToCheck)}
             >
               <button type="button" className={segmentClass(scope === 'page')} onClick={() => setScope('page')} disabled={checking}>
-                This page
+                <T v={copy.thisPage} />
               </button>
               <button type="button" className={segmentClass(scope === 'all')} onClick={() => setScope('all')} disabled={checking}>
-                All {pages.length} pages
+                {fill(t(copy.allPages), { n: pages.length })}
               </button>
             </div>
           )}
@@ -280,20 +295,19 @@ export default function ImlaSpellPanel({
               onClick={cancel}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 ${chipClass}`}
             >
-              <X className="w-3.5 h-3.5" /> Cancel
+              <X className="w-3.5 h-3.5" /> <T v={copy.cancel} />
             </button>
           ) : (
             <button
               type="button"
               onClick={runCheck}
               disabled={disabled || !hasText}
-              className={`rounded-lg font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`rounded-lg font-medium bg-emerald-700 hover:bg-emerald-600 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 prominent && !hasResults ? 'min-h-11 px-5 py-2.5 text-sm shadow-lg shadow-emerald-600/25' : 'px-3 py-1.5 text-xs'
               }`}
             >
               {hasResults ? <RefreshCw className="w-3.5 h-3.5" /> : <SpellCheck className="w-3.5 h-3.5" />}
-              <span lang="ug">{hasResults ? 'قايتا تەكشۈرۈش' : 'ئىملا تەكشۈرۈش'}</span>
-              <span>{hasResults ? 'Check again' : 'Check spelling with Imla'}</span>
+              <T v={hasResults ? copy.checkAgain : copy.check} />
             </button>
           )}
         </div>
@@ -301,9 +315,9 @@ export default function ImlaSpellPanel({
 
       {checking && (
         <div className="px-4 pb-4">
-          <div dir="ltr" className={`flex items-center gap-2 text-xs ${mutedClass}`}>
+          <div className={`flex items-center gap-2 text-xs ${mutedClass}`}>
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            Checking {progress.done.toLocaleString()} / {progress.total.toLocaleString()} words…
+            {fill(t(copy.checking), { done: progress.done.toLocaleString(), total: progress.total.toLocaleString() })}
           </div>
           <div className={`mt-2 w-full rounded-full h-1.5 overflow-hidden ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
             <div
@@ -323,31 +337,39 @@ export default function ImlaSpellPanel({
             role="alert"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
-            {error}
+            {t(error)}
           </p>
         </div>
       )}
 
       {summary && !checking && (
         <div className={`px-4 pb-4 space-y-3 ${sideBySide ? 'flex-1 min-h-0 overflow-y-auto' : ''}`}>
-          <div dir="ltr" className={`text-xs flex items-center gap-2 flex-wrap ${mutedClass}`}>
+          <div className={`text-xs flex items-center gap-2 flex-wrap ${mutedClass}`}>
             {summary.list.length === 0 ? (
               <span className="flex items-center gap-1.5 text-emerald-500">
                 <CheckCircle2 className="w-4 h-4" />
-                No spelling mistakes found{effectiveScope === 'all' ? ' in the document' : ' on this page'}.
+                <T v={effectiveScope === 'all' ? copy.noneInDocument : copy.noneOnPage} />
               </span>
             ) : (
               <span>
-                <span className={`font-medium ${textClass}`}>{summary.list.length}</span>{' '}
-                misspelled word{summary.list.length === 1 ? '' : 's'} ({summary.occurrences} occurrence{summary.occurrences === 1 ? '' : 's'})
-                {effectiveScope === 'all' ? ` across ${pages.length} pages` : isMultiPage ? ` on page ${activePage + 1}` : ''}
+                {fill(t(copy.found), {
+                  n: summary.list.length,
+                  words: plural(summary.list.length, 'word'),
+                  count: summary.occurrences,
+                  times: plural(summary.occurrences, 'occurrence'),
+                })}
+                {effectiveScope === 'all'
+                  ? fill(t(copy.acrossPages), { n: pages.length })
+                  : isMultiPage ? fill(t(copy.onPage), { n: activePage + 1 }) : ''}
               </span>
             )}
             {stale && (
               <span className={darkMode ? 'text-amber-300' : 'text-amber-700'}>
-                · {summary.unchecked > 0 ? `${summary.unchecked} word${summary.unchecked === 1 ? '' : 's'} changed since the check` : 'Not checked yet for these pages'}
+                · {summary.unchecked > 0
+                  ? fill(t(copy.changedSince), { n: summary.unchecked, words: plural(summary.unchecked, 'word') })
+                  : t(copy.notCheckedYet)}
                 {' '}—{' '}
-                <button type="button" onClick={runCheck} className="underline">check again</button>
+                <button type="button" onClick={runCheck} className="underline"><T v={copy.checkAgainLink} /></button>
               </span>
             )}
           </div>
@@ -376,13 +398,13 @@ export default function ImlaSpellPanel({
                           {group.original}
                         </span>
                         <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded ${darkMode ? 'bg-white/10 text-gray-300' : 'bg-slate-100 text-slate-600'}`}>
-                          {SOURCE_LABELS[group.source] ?? 'Not in dictionary'}
+                          {t(SOURCE_LABELS[group.source] ?? copy.sources.dictionary)}
                         </span>
-                        <span dir="ltr" className={`text-[11px] ${mutedClass}`}>
+                        <span className={`text-[11px] ${mutedClass}`}>
                           ×{group.count}
                           {isMultiPage && effectiveScope === 'all' && (
                             <>
-                              {' · page '}
+                              {` · ${t(copy.pageWord)} `}
                               {group.pages.slice(0, 6).map((index, i) => (
                                 <span key={index}>
                                   {i > 0 && ', '}
@@ -407,7 +429,7 @@ export default function ImlaSpellPanel({
                               type="button"
                               key={suggestion.word}
                               onClick={() => fixWord(group, suggestion.word)}
-                              title={group.count > 1 ? `Replace all ${group.count} occurrences` : 'Replace'}
+                              title={group.count > 1 ? fill(t(copy.replaceAll), { n: group.count }) : t(copy.replace)}
                               lang="ug"
                               className={`px-2.5 py-1 rounded-lg border text-base transition-colors ${chipClass}`}
                               style={{ fontFamily: "'ALKATIP Gezit', 'Noto Naskh Arabic', serif" }}
@@ -417,23 +439,25 @@ export default function ImlaSpellPanel({
                           ))}
                         </div>
                       ) : (
-                        <p dir="ltr" className={`text-[11px] ${mutedClass}`}>No suggestion. Correct it in the text, or mark it as a word.</p>
+                        <T v={copy.noSuggestion} as="p" className={`text-[11px] ${mutedClass}`} />
                       )}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => learnWord(group)}
-                        title="It's a real word: add it to my dictionary"
-                        className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        title={t(copy.learn)}
+                        aria-label={t(copy.learn)}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-600'}`}
                       >
                         <BookPlus className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => ignoreWord(group)}
-                        title="Ignore for now"
-                        className={`p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-500'}`}
+                        title={t(copy.ignore)}
+                        aria-label={t(copy.ignore)}
+                        className={`p-2.5 sm:p-1.5 rounded-lg ${darkMode ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-slate-100 text-slate-600'}`}
                       >
                         <EyeOff className="w-4 h-4" />
                       </button>
@@ -450,12 +474,12 @@ export default function ImlaSpellPanel({
               onClick={() => setShown((n) => n + PAGE_SIZE)}
               className={`text-xs underline ${mutedClass}`}
             >
-              Show {Math.min(PAGE_SIZE, summary.list.length - shown)} more of {summary.list.length - shown}
+              {fill(t(copy.showMore), { n: Math.min(PAGE_SIZE, summary.list.length - shown), rest: summary.list.length - shown })}
             </button>
           )}
 
-          <p dir="ltr" className={`text-[11px] ${mutedClass} opacity-70 flex items-center gap-1 flex-wrap`}>
-            Suggestions replace every occurrence and can be undone. Spelling data: UyghurEdit++ via
+          <p className={`text-[11px] ${mutedClass} flex items-center gap-1 flex-wrap`}>
+            <T v={copy.footer} />
             <a href={IMLA_SITE_URL} target="_blank" rel="noopener noreferrer" className="underline inline-flex items-center gap-0.5">
               imla.idirak.com <ExternalLink className="w-3 h-3" />
             </a>

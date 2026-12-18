@@ -7,6 +7,8 @@ import {
   fromResult, toText, updateWord, revertWord, revertAll,
   findWord, wordAt, lowConfidenceWords, stats, nextWord,
 } from '../ocr/document';
+import { T, useT } from '../i18n/language';
+import { wordEditor as copy, fill, plural } from '../content/ocr';
 
 /**
  * Word-level correction overlay.
@@ -25,6 +27,7 @@ import {
  * input changes", and avoids an effect that mirrors a prop into state.
  */
 export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose }) {
+  const t = useT();
   const [doc, setDoc] = useState(() => fromResult(result));
   const [selectedId, setSelectedId] = useState(null);
   const [draft, setDraft] = useState('');
@@ -64,8 +67,14 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
     if (!word) return;
     setSelectedId(word.id);
     setDraft(word.text);
-    // Defer focus until the input has rendered with the new value.
-    requestAnimationFrame(() => inputRef.current?.select());
+    // Defer focus until the input has rendered with the new value. On a phone
+    // the page is wider than the screen, so bring the word's box into view.
+    requestAnimationFrame(() => {
+      inputRef.current?.select();
+      containerRef.current
+        ?.querySelector(`[data-word-id="${CSS.escape(String(word.id))}"]`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
   };
 
   /**
@@ -117,20 +126,17 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
   };
 
   const textClass = darkMode ? 'text-white' : 'text-slate-900';
-  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const panelClass = darkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-200';
 
   if (!doc.hasGeometry) {
     return (
       <div className={`rounded-2xl border p-6 text-center ${panelClass}`}>
         <AlertTriangle className={`w-6 h-6 mx-auto mb-2 ${mutedClass}`} />
-        <p className={`text-sm ${textClass}`}>No word positions in this result</p>
-        <p className={`text-xs mt-1 ${mutedClass}`}>
-          Word-level editing needs the on-device engine — AI transcriptions do not report
-          where each word sits in the image.
-        </p>
+        <T v={copy.noGeometry} as="p" className={`text-sm ${textClass}`} />
+        <T v={copy.noGeometryHint} as="p" className={`text-xs mt-1 ${mutedClass}`} />
         <button onClick={onClose} className="mt-4 px-4 py-2 rounded-xl text-sm bg-indigo-600 hover:bg-indigo-500 text-white">
-          Close
+          <T v={copy.close} />
         </button>
       </div>
     );
@@ -145,16 +151,16 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
       }`}>
         <div className="flex items-center gap-2">
           <ScanText className="w-4 h-4 text-indigo-400" />
-          <span className={`text-sm font-medium ${textClass}`}>Word editor</span>
+          <T v={copy.title} className={`text-sm font-medium ${textClass}`} />
           <span className={`text-xs ${mutedClass}`}>
-            {counts.words} words · {counts.lowConfidence} uncertain
-            {counts.edited > 0 && ` · ${counts.edited} edited`}
+            {fill(t(copy.counts), { words: counts.words, low: counts.lowConfidence })}
+            {counts.edited > 0 && fill(t(copy.editedCount), { n: counts.edited })}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           <label className={`text-xs flex items-center gap-2 ${mutedClass}`}>
-            Flag below
+            <T v={copy.flagBelow} />
             <input
               type="range"
               min="40"
@@ -168,18 +174,22 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
           <button
             onClick={onClose}
             className={`p-2 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-slate-100'} ${mutedClass}`}
-            title="Close"
+            title={t(copy.close)}
+            aria-label={t(copy.close)}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Image with the overlay */}
+      {/* Image with the overlay. On a phone it is twice the screen's width,
+          in a box that scrolls both ways, so word boxes are big enough to
+          tap; from 640px it fits the panel. */}
+      <div className="max-h-[70vh] overflow-auto overscroll-contain sm:max-h-none sm:overflow-visible" data-testid="word-editor-page">
       <div
         ref={containerRef}
         onClick={handleCanvasClick}
-        className={`relative w-full ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
+        className={`relative w-[200%] sm:w-full sm:max-h-[min(70vh,620px)] ${darkMode ? 'bg-black/40' : 'bg-slate-100'}`}
         style={{
           // Match the image's own proportions rather than a fixed height, so a
           // wide page scan does not sit in a tall box surrounded by dead space.
@@ -187,7 +197,6 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
           aspectRatio: doc.imageSize.height > 0
             ? `${doc.imageSize.width} / ${doc.imageSize.height}`
             : '3 / 2',
-          maxHeight: 'min(70vh, 620px)',
           cursor: 'crosshair',
         }}
       >
@@ -209,13 +218,14 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
             return (
               <button
                 key={word.id}
+                data-word-id={word.id}
                 onClick={(event) => {
                   event.stopPropagation();
                   commitDraft();
                   select(word);
                 }}
                 title={`${word.text} · ${Math.round(word.confidence)}%`}
-                aria-label={`Edit word ${word.text}`}
+                aria-label={fill(t(copy.editWord), { word: word.text })}
                 className="absolute transition-colors"
                 style={{
                   left: style.left,
@@ -237,6 +247,7 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
           })
         ))}
       </div>
+      </div>
 
       {/* Editing row */}
       <div className={`px-4 py-3 border-t ${darkMode ? 'border-white/10' : 'border-slate-200'}`}>
@@ -246,9 +257,10 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
               <button
                 onClick={() => step(-1, false)}
                 className={`p-2 rounded-lg ${darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200'} ${mutedClass}`}
-                title="Previous word (Shift+Tab)"
+                title={t(copy.prev)}
+                aria-label={t(copy.prev)}
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
               </button>
 
               <input
@@ -266,16 +278,18 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
               <button
                 onClick={() => step(1, false)}
                 className={`p-2 rounded-lg ${darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200'} ${mutedClass}`}
-                title="Next word (Tab)"
+                title={t(copy.next)}
+                aria-label={t(copy.next)}
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </button>
 
               {selected.edited && (
                 <button
                   onClick={() => { setDoc((d) => revertWord(d, selected.id)); setDraft(selected.originalText); }}
                   className={`p-2 rounded-lg ${mutedClass} hover:text-amber-400`}
-                  title={`Revert to "${selected.originalText}"`}
+                  title={fill(t(copy.revertTo), { word: selected.originalText })}
+                  aria-label={fill(t(copy.revertTo), { word: selected.originalText })}
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -283,57 +297,57 @@ export default function BoxEditor({ result, imageUrl, darkMode, onApply, onClose
             </div>
 
             <p className={`text-xs ${mutedClass}`}>
-              {Math.round(selected.confidence)}% confidence
-              {selected.edited && ` · was "${selected.originalText}"`}
-              {uncertain.length > 0 && ` · Shift+Enter jumps to the next uncertain word`}
+              {fill(t(copy.confidence), { n: Math.round(selected.confidence) })}
+              {selected.edited && fill(t(copy.was), { word: selected.originalText })}
+              {uncertain.length > 0 && t(copy.jump)}
             </p>
           </div>
         ) : (
           <p className={`text-xs ${mutedClass}`}>
             {uncertain.length > 0 ? (
               <>
-                Click any word to correct it.{' '}
+                {t(copy.clickAny)}{' '}
                 <button
                   onClick={() => select(uncertain[0])}
-                  className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                  className={`underline underline-offset-2 ${darkMode ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-800'}`}
                 >
-                  Start with the {uncertain.length} uncertain {uncertain.length === 1 ? 'word' : 'words'}
+                  {fill(t(copy.startUncertain), { n: uncertain.length, words: plural(uncertain.length, 'word') })}
                 </button>
               </>
             ) : (
-              'Click any word to correct it. Nothing here was flagged as uncertain.'
+              t(copy.noneUncertain)
             )}
           </p>
         )}
       </div>
 
       {/* Actions */}
-      <div className={`px-4 py-3 flex items-center justify-between gap-3 border-t ${
+      <div className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-t ${
         darkMode ? 'border-white/10 bg-black/20' : 'border-slate-200 bg-slate-50'
       }`}>
         <button
           onClick={() => { setDoc((d) => revertAll(d)); setSelectedId(null); }}
           disabled={counts.edited === 0}
-          className={`px-3 py-2 rounded-lg text-xs disabled:opacity-40 ${
+          className={`min-h-10 sm:min-h-0 whitespace-nowrap px-3 py-2 rounded-lg text-xs disabled:opacity-40 ${
             darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-300' : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
           }`}
         >
-          Revert all
+          <T v={copy.revertAll} />
         </button>
 
         <div className="flex items-center gap-2">
           <span className={`text-xs ${mutedClass}`}>
-            {counts.edited === 0 ? 'No changes yet' : `${counts.edited} change${counts.edited === 1 ? '' : 's'}`}
+            {counts.edited === 0 ? t(copy.noChanges) : fill(t(copy.changes), { n: counts.edited, changes: plural(counts.edited, 'change') })}
           </span>
           <button
             onClick={() => {
               const committed = commitDraft();
               onApply(toText(committed), committed);
             }}
-            className="px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white"
+            className="min-h-10 whitespace-nowrap px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white"
           >
             <Check className="w-4 h-4" />
-            Apply to text
+            <T v={copy.apply} />
           </button>
         </div>
       </div>

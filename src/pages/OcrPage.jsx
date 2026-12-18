@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import {
   FileText, Copy, Loader2, X, CheckCircle,
   Languages, History,
@@ -7,14 +7,17 @@ import {
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
   Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop, SquareDashedMousePointer,
+  Search, Rows3,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy, scannerCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
-import { motion } from 'motion/react';
+import { useGlide } from '@/components/ui/useGlide';
+import { DialogPanel } from '@/components/ui/useDialogFocus';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
@@ -30,13 +33,15 @@ import {
 } from '../ai';
 import { userDictionary, getLexicon } from '../correction';
 import { openPdf, isPdfFile } from '../pdf/render';
-import { exportSearchablePdf, exportGroundTruth, exportDocx, exportMarkdown, downloadBlob, joinPagesForText } from '../export';
+import { downloadBlob, joinPagesForText } from '../export/bytes';
 import { directionFor } from '../ocr/layout';
 import {
   loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
 } from '../storage/history';
+import { listJobs, loadJob, saveJob, removeJob, worthSaving } from '../storage/jobs';
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
+import { splitLines, lineAt, linkLines, textLineFor } from '../editing/lineLink';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from '../components/ReadingFormat';
@@ -45,7 +50,6 @@ import { readingCopy, editCopy, keepCopy } from '../reading/copy';
 import {
   record as recordEdit, undo as undoStep, redo as redoStep, canUndo, canRedo,
 } from '../editing/history';
-import BoxEditor from '../components/BoxEditor';
 import PageStrip from '../components/PageStrip';
 import ScriptSwitch from '../components/ScriptSwitch';
 import ExportMenu from '../components/ExportMenu';
@@ -56,8 +60,29 @@ import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
 import { cropDataUrl, isWholeImage } from '../utils/cropImage';
 import RegionSelector from '../components/RegionSelector';
 import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
-import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
+
+// Parts needed only after a click (or while reading) load on demand, and are
+// fetched once the page is idle so they still open at once, and offline.
+const loadExports = () => import('../export');
+const loadFind = () => import('../components/FindReplacePanel');
+const loadScanner = () => import('../components/BookScanner');
+const loadBoxEditor = () => import('../components/BoxEditor');
+const loadProcessingStatus = () => import('../components/ProcessingStatus');
+const FindReplacePanel = lazy(loadFind);
+const BookScanner = lazy(loadScanner);
+const BoxEditor = lazy(loadBoxEditor);
+const ProcessingStatus = lazy(loadProcessingStatus);
+function prefetchOnDemandParts() {
+  const idle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1500));
+  idle(() => {
+    loadProcessingStatus();
+    loadScanner();
+    loadFind();
+    loadBoxEditor();
+    loadExports();
+  });
+}
 
 /** Separator between pages in whole-document text exports. */
 const PAGE_BREAK = '\n\n';
@@ -107,7 +132,6 @@ function makePage(fields) {
   };
 }
 
-const READING_MODE_NAMES = { auto: 'Auto', prose: 'Article / Story', poem: 'Poem' };
 
 /** "1–7, 9, 12" from a sorted list of page numbers. */
 function pageList(numbers) {
@@ -178,6 +202,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // New feature states
   const [history, setHistory] = useState([]);
+  /** Saved work on this device, for "continue where you left off". */
+  const [savedJobs, setSavedJobs] = useState([]);
+  const [saveState, setSaveState] = useState(null); // 'saved' | 'error'
+  const [openingJob, setOpeningJob] = useState(false);
+  /** The book scanner (camera, page after page) is open. */
+  const [showScanner, setShowScanner] = useState(false);
+  /** The PDFs of the document, kept for saving: [{name, blob}]. */
+  const pdfSourcesRef = useRef([]);
   const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   // What the last "read all pages" run left unread, shown until dismissed.
@@ -217,7 +249,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
-  const cameraInputRef = useRef(null);
   const historyImportRef = useRef(null);
   const dropZoneRef = useRef(null);
   /** Open PDFs, closed when the document is cleared. */
@@ -337,6 +368,98 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // The view on screen: Flagged falls back to the text once nothing is
   // flagged (the chosen tab is kept, so it returns with new marks).
   const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
+  /** The text-language buttons, with a pill that glides to the chosen one. */
+  const languageGroupRef = useRef(null);
+  const languagePillRef = useRef(null);
+  useGlide(languageGroupRef, languagePillRef, `[data-text-lang="${language}"]`);
+
+  /** Changes when Ctrl+F asks the Find panel for its search box. */
+  const [findFocus, setFindFocus] = useState(0);
+  const pageTexts = useMemo(() => pages.map((p) => p.text ?? ''), [pages]);
+  /**
+   * A find match: show its page, the editable text (not a reading copy or the
+   * word editor), and the match selected in it.
+   */
+  const goToMatch = ({ page: index, start, end }) => {
+    const target = pagesRef.current[index];
+    if (!target) return;
+    setShowBoxEditor(false);
+    setActivePage(index);
+    setReading((prev) => (prev[target.id]?.mode && prev[target.id].mode !== 'original'
+      ? { ...prev, [target.id]: { ...prev[target.id], mode: 'original' } }
+      : prev));
+    setDocTab((tab) => (tab === 'compare' ? tab : 'edit'));
+    setTimeout(() => {
+      const box = textAreaRef.current;
+      if (!box) return;
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(start, end);
+      box.blur();
+      box.focus();
+    }, 60);
+  };
+  const findCaret = () => ({ page: activePage, at: textAreaRef.current?.selectionStart ?? 0 });
+
+  // ── Compare: lines of the text linked to the lines on the page ─────────
+  // The line boxes are where OCR found them on the cleaned page (the image
+  // it read), so the linked view shows that image.
+  const [compareLink, setCompareLink] = useState(true);
+  /** The OCR line highlighted on the page, or -1 (kept per page). */
+  const [activeLineState, setActiveLineState] = useState({ pageId: null, line: -1 });
+  const activeLine = activeLineState.pageId === page?.id ? activeLineState.line : -1;
+  const setActiveLine = (line) => setActiveLineState({ pageId: page?.id ?? null, line });
+  const [linkNotice, setLinkNotice] = useState(null);
+  /** Natural size of the cleaned page image, for placing the line boxes. */
+  const [linkImageSize, setLinkImageSize] = useState(null);
+  const linkScrollerRef = useRef(null);
+  const ocrLines = ocrResult?.lines;
+  const canLink = Boolean(preprocessInfo?.dataUrl && ocrLines?.length);
+  const textLines = useMemo(() => splitLines(text), [text]);
+  const lineLinks = useMemo(
+    () => (canLink ? linkLines(textLines, ocrLines) : []),
+    [canLink, textLines, ocrLines],
+  );
+  /** The caret moved in the text: highlight its line on the page. */
+  const onTextCaret = (event) => {
+    if (!canLink) return;
+    const at = event.currentTarget.selectionStart ?? 0;
+    const next = lineLinks[lineAt(textLines, at)] ?? -1;
+    if (next !== activeLine) setActiveLine(next);
+    setLinkNotice(null);
+  };
+  /** A line clicked on the page: select its text. */
+  const goToTextLine = (ocrIndex) => {
+    setActiveLine(ocrIndex);
+    const index = textLineFor(lineLinks, ocrIndex);
+    if (index < 0) {
+      setLinkNotice(lineLinkCopy.notInText);
+      return;
+    }
+    setLinkNotice(null);
+    const box = textAreaRef.current;
+    if (!box) return;
+    const { start, end } = textLines[index];
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(start, end);
+    box.blur();
+    box.focus({ preventScroll: true });
+    // Bring the line into view inside the text box, a third of the way down.
+    const lineHeight = parseFloat(getComputedStyle(box).lineHeight) || 28;
+    box.scrollTop = Math.max(0, index * lineHeight - box.clientHeight / 3);
+  };
+  // Keep the highlighted line in view in the image's own scroller (not the
+  // page, which must not jump while the reader types).
+  useEffect(() => {
+    const scroller = linkScrollerRef.current;
+    const box = activeLine >= 0 ? scroller?.querySelector(`[data-line="${activeLine}"]`) : null;
+    if (!scroller || !box) return;
+    const top = box.offsetTop;
+    const bottom = top + box.offsetHeight;
+    if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
+      scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3), behavior: 'smooth' });
+    }
+  }, [activeLine]);
+
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
     setDocTab('edit');
@@ -410,11 +533,68 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     { code: 'tur', name: 'تۈركچە', nameEn: 'Turkish' },
   ];
 
+  useEffect(() => { prefetchOnDemandParts(); }, []);
+
   // Load history (migrating the old localStorage copy on first run).
   useEffect(() => {
     let cancelled = false;
     loadHistory().then((items) => { if (!cancelled) setHistory(items); });
+    listJobs().then((jobs) => { if (!cancelled) setSavedJobs(jobs); });
     return () => { cancelled = true; };
+  }, []);
+
+  // ── Saved work: the document is kept on this device as it changes, so a
+  //    long job can be closed and continued later. ────────────────────────
+  /** The document as saved work, or null when there is nothing to keep. */
+  const buildJob = () => (documentId && worthSaving(pages) ? {
+    id: documentId,
+    name: documentName || 'document',
+    language,
+    activePage,
+    updatedAt: Date.now(),
+    pdfs: pdfSourcesRef.current,
+    pages: pages.map((p) => ({
+      name: p.name,
+      pdf: p.pdfSource ?? null,
+      // Photos are kept as they are; PDF pages render again from the PDF.
+      image: p.pdfSource ? null : p.image,
+      thumb: p.thumb,
+      text: p.text,
+      outcome: p.outcome,
+      ocrResult: p.ocrResult,
+      preprocessInfo: p.preprocessInfo,
+      confidence: p.confidence,
+      aiResult: p.aiResult,
+      region: p.region,
+      reviewed: Boolean(p.reviewed),
+    })),
+  } : null);
+  const persistJob = (job) => (job
+    ? saveJob(job)
+      .then(() => { setSaveState('saved'); return listJobs(); })
+      .then((jobs) => setSavedJobs(jobs))
+      .catch((error) => { console.warn('Could not save the work:', error); setSaveState('error'); })
+    : Promise.resolve());
+  const latestJobRef = useRef(null);
+  useEffect(() => { latestJobRef.current = buildJob; });
+  // Debounced: a save copies every page, so it waits for a pause.
+  useEffect(() => {
+    const job = buildJob();
+    if (!job) return undefined;
+    const timer = setTimeout(() => persistJob(job), 1500);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, activePage, documentId, documentName, language]);
+  // Leaving the tab (or the phone locking) saves at once.
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') {
+        const job = latestJobRef.current?.();
+        if (job) saveJob(job).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', flush);
+    return () => document.removeEventListener('visibilitychange', flush);
   }, []);
 
   // Ask the server once whether an AI fallback is configured, so the button is
@@ -507,6 +687,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
+    pdfSourcesRef.current = [];
+    setSaveState(null);
     setAiError(null);
     setInputError(null);
     setShowBoxEditor(false);
@@ -554,10 +736,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         if (isPdfFile(file)) {
           const pdf = await openPdf(file);
           openPdfsRef.current.push(pdf);
+          const pdfIndex = pdfSourcesRef.current.push({ name: file.name, blob: file }) - 1;
           for (let n = 1; n <= pdf.pageCount; n++) {
             const created = makePage({
               name: `${file.name} · ${n}`,
               render: () => pdf.renderPage(n),
+              pdfSource: { file: pdfIndex, page: n },
             });
             loaded.push(created);
             thumbJobs.push({ id: created.id, run: () => pdf.renderThumbnail(n) });
@@ -929,6 +1113,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         e.preventDefault();
         handlers.downloadText();
       }
+      // Ctrl/Cmd + F: find in the recognised text, once there is some.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && handlers.openFind) {
+        e.preventDefault();
+        handlers.openFind();
+      }
       // Ctrl/Cmd + Z / Shift+Z / Y: the page's edit history, outside the text
       // box (inside it the browser's own undo handles typing).
       const inField = ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
@@ -970,7 +1159,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       if (result.quota) setAiQuota(result.quota);
 
       if (!result.text.trim()) {
-        setAiError('The model could not find any readable text in this image.');
+        setAiError(aiCopy.empty);
         return;
       }
 
@@ -980,9 +1169,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       console.error('AI fallback error:', error);
       if (error?.quota) setAiQuota(error.quota);
       setAiError(
-        error instanceof FallbackError
+        error instanceof FallbackError && error.code !== 'network_error'
           ? error.message
-          : 'Could not reach the transcription service.',
+          : aiCopy.unreachable,
       );
     } finally {
       setIsTranscribingWithAi(false);
@@ -1019,6 +1208,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   useEffect(() => {
     shortcutHandlersRef.current = {
       processImage, copyToClipboard, downloadText, undoEdit: () => stepEdit(-1), redoEdit: () => stepEdit(1),
+      openFind: pagesRef.current.some((p) => p.text?.trim())
+        ? () => { setToolTab('find'); setFindFocus((n) => n + 1); }
+        : null,
     };
   });
 
@@ -1049,6 +1241,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       });
     }
     if (!prepared.length) return;
+    const { exportSearchablePdf } = await loadExports();
     await exportSearchablePdf(prepared, { filename: `${baseName}.pdf`, title: baseName });
   };
 
@@ -1057,20 +1250,23 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     .filter((p) => p.text?.trim())
     .map((p) => ({ text: p.text, result: p.preprocessInfo ? p.ocrResult : null, doc: p.doc }));
 
-  const downloadDocx = () => {
+  const downloadDocx = async () => {
     const prepared = structuredPages();
     if (!prepared.length) return;
+    const { exportDocx } = await loadExports();
     exportDocx(prepared, { filename: `${baseName}.docx`, title: baseName, direction: directionFor(language) });
   };
 
-  const downloadMarkdown = () => {
+  const downloadMarkdown = async () => {
     const prepared = structuredPages();
     if (!prepared.length) return;
+    const { exportMarkdown } = await loadExports();
     exportMarkdown(prepared, { filename: `${baseName}.md`, direction: directionFor(language) });
   };
 
   const downloadGroundTruth = async () => {
     const prepared = exportPages();
+    const { exportGroundTruth } = await loadExports();
     const { lines } = await exportGroundTruth(prepared, { filename: `${baseName}-ground-truth.zip`, language });
     if (!lines) alert('No lines with word boxes to export yet.');
   };
@@ -1113,8 +1309,91 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     window.open(`https://t.me/share/url?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  // Clear all
+  /** Pages from the book scanner become a document, one photo per page. */
+  const loadScannedPages = (urls) => {
+    setShowScanner(false);
+    if (!urls.length) return;
+    resetDocumentState();
+    const created = urls.map((url, i) => makePage({
+      name: fill(t(scannerCopy.page), { n: i + 1 }),
+      image: url,
+      thumb: url,
+    }));
+    setPages(created);
+    setActivePage(0);
+    setDocumentId(newId());
+    setDocumentName(fill(t(scannerCopy.name), { date: new Date().toLocaleDateString(uiLang === 'ug' ? 'ug' : 'en') }));
+    // Small thumbnails for the page strip, in the background.
+    (async () => {
+      for (const page of created) {
+        try {
+          const thumb = await downscaleToDataUrl(page.image, 240, 0.7);
+          setPages((prev) => prev.map((p) => (p.id === page.id ? { ...p, thumb } : p)));
+        } catch {
+          // The full photo stays as the thumbnail.
+        }
+      }
+    })();
+  };
+
+  /** Open saved work: the PDFs again, and every page as it was left. */
+  const continueJob = async (id) => {
+    setOpeningJob(true);
+    setInputError(null);
+    try {
+      const job = await loadJob(id);
+      if (!job) throw new Error('missing');
+      resetDocumentState();
+      const pdfs = [];
+      for (const source of job.pdfs ?? []) {
+        const pdf = await openPdf(source.blob);
+        openPdfsRef.current.push(pdf);
+        pdfs.push(pdf);
+      }
+      pdfSourcesRef.current = job.pdfs ?? [];
+      setPages(job.pages.map((saved) => makePage({
+        ...saved,
+        pdfSource: saved.pdf,
+        render: saved.pdf ? () => pdfs[saved.pdf.file].renderPage(saved.pdf.page) : null,
+        image: saved.image ?? null,
+      })));
+      setActivePage(Math.min(job.activePage ?? 0, job.pages.length - 1));
+      setDocumentId(job.id);
+      setDocumentName(job.name);
+      if (job.language) setLanguage(job.language);
+      setSaveState('saved');
+    } catch (error) {
+      console.error('Could not open saved work:', error);
+      setInputError(t(jobsCopy.openFailed));
+    } finally {
+      setOpeningJob(false);
+    }
+  };
+  const forgetJob = async (job) => {
+    if (!window.confirm(fill(t(jobsCopy.removeConfirm), { name: job.name }))) return;
+    await removeJob(job.id);
+    setSavedJobs(await listJobs());
+  };
+  /** Mark the page on screen as reviewed (or not). */
+  const toggleReviewed = () => {
+    if (!page) return;
+    patchPage(activePage, (p) => ({ reviewed: !p.reviewed }));
+  };
+  const nextUnreviewed = () => {
+    const list = pagesRef.current;
+    for (let k = 1; k <= list.length; k++) {
+      const i = (activePage + k) % list.length;
+      if (!list[i].reviewed && list[i].text?.trim()) {
+        setActivePage(i);
+        setShowBoxEditor(false);
+        return;
+      }
+    }
+  };
+
+  // Clear all. The document stays in saved work, to continue later.
   const clearAll = () => {
+    persistJob(buildJob());
     resetDocumentState();
     setPages([]);
     setActivePage(0);
@@ -1181,7 +1460,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     : 'bg-white/80 border-slate-200 shadow-lg';
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
-  const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
+  const textMutedClass = darkMode ? 'text-gray-400' : 'text-slate-600';
   const iconButtonClass = darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600';
   // Full-size buttons for the edit bar: a visible border and room to tap.
   const editButtonBase = 'min-h-11 px-4 py-2.5 rounded-xl border text-sm font-medium flex items-center gap-2 transition-all active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
@@ -1212,7 +1491,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <FileUpload
                     darkMode={darkMode}
                     onChange={(files) => processFiles(files)}
-                    onCameraClick={() => cameraInputRef.current?.click()}
+                    onCameraClick={() => setShowScanner(true)}
                   />
                 )}
                 <input
@@ -1223,21 +1502,73 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   multiple
                   className="hidden"
                 />
-                <input
-                  type="file"
-                  ref={cameraInputRef}
-                  onChange={handleImageUpload}
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                />
                 {inputError && (
-                  <p className="px-6 pb-6 -mt-2 text-xs text-red-400 flex items-center justify-center gap-2">
+                  <p className={`px-6 pb-6 -mt-2 text-xs ${darkMode ? 'text-red-400' : 'text-red-700'} flex items-center justify-center gap-2`}>
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     {inputError}
                   </p>
                 )}
               </div>
+  );
+  /** "Continue where you left off": saved work on this device. */
+  const savedWorkList = (openingJob || savedJobs.length > 0) && (
+    <section className="mt-6" aria-labelledby="saved-work-title" data-testid="saved-work">
+      <div className="mb-3 flex items-baseline justify-between gap-3 flex-wrap">
+        <h2 id="saved-work-title" className={`text-base font-semibold ${textClass}`}>
+          <T v={jobsCopy.continueTitle} />
+        </h2>
+        <T v={jobsCopy.continueHint} className={`text-xs ${textMutedClass}`} />
+      </div>
+      {openingJob ? (
+        <p className={`flex items-center gap-2 text-sm ${textMutedClass}`}>
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" /> <T v={jobsCopy.opening} />
+        </p>
+      ) : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {savedJobs.map((job) => (
+            <li
+              key={job.id}
+              className={`flex items-center gap-3 rounded-2xl border p-3 ${darkMode ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-white'}`}
+            >
+              {job.thumb ? (
+                <img src={job.thumb} alt="" className="w-12 h-14 shrink-0 rounded-lg object-cover bg-white" />
+              ) : (
+                <span className={`w-12 h-14 shrink-0 rounded-lg flex items-center justify-center ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`}>
+                  <FileText className="w-5 h-5 text-indigo-400" aria-hidden="true" />
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-sm font-medium ${textClass}`} dir="auto">{job.name}</span>
+                <span className={`block text-xs ${textMutedClass}`}>
+                  {job.pageCount > 1
+                    ? fill(t(jobsCopy.summary), { read: job.readCount, pages: job.pageCount, reviewed: job.reviewedCount })
+                    : t(jobsCopy.summaryOne)}
+                </span>
+                <span className={`block text-[11px] ${textMutedClass}`}>
+                  {fill(t(jobsCopy.savedAgo), { time: new Date(job.updatedAt).toLocaleString(uiLang === 'ug' ? 'ug' : 'en') })}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => continueJob(job.id)}
+                className="min-h-10 px-3 rounded-xl text-sm font-medium bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shrink-0"
+              >
+                <T v={jobsCopy.continue} />
+              </button>
+              <button
+                type="button"
+                onClick={() => forgetJob(job)}
+                className={`min-h-10 min-w-10 rounded-xl flex items-center justify-center shrink-0 ${iconButtonClass}`}
+                title={t(jobsCopy.remove)}
+                aria-label={t(jobsCopy.remove)}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
   const imageToolsButton = (
                   <button
@@ -1246,7 +1577,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     aria-expanded={showImageTools}
                     className={`min-h-10 px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                       showImageTools
-                        ? 'bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/40'
+                        ? (darkMode ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/40' : 'bg-indigo-100 text-indigo-800 ring-1 ring-indigo-300')
                         : darkMode ? 'bg-white/5 hover:bg-white/10 text-gray-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                     }`}
                   >
@@ -1273,7 +1604,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <Wand2 className="w-4 h-4" /> <T v={ui.enhance} />
-                        <T v={presetHints[preprocessPreset]} className="text-xs opacity-60" />
+                        <T v={presetHints[preprocessPreset]} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {PRESETS.map((preset) => (
@@ -1303,7 +1634,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <Crop className="w-4 h-4" aria-hidden="true" />
                         <T v={straightenCopy.label} />
-                        <T v={straightenCopy.hint} className="text-xs opacity-60" />
+                        <T v={straightenCopy.hint} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2" role="group" aria-label={t(straightenCopy.label)}>
                         {[true, false].map((value) => (
@@ -1332,7 +1663,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                         <SlidersHorizontal className="w-4 h-4" /> <T v={ui.layout} />
-                        <T v={layoutHints[segmentationMode]} className="text-xs opacity-60" />
+                        <T v={layoutHints[segmentationMode]} className="text-xs" />
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {SEGMENTATION_MODES.map((mode) => (
@@ -1359,10 +1690,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-brightness" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <Sun className="w-4 h-4" /> <T v={ui.brightness} />: <span dir="ltr">{imageAdjustments.brightness}%</span>
                         </label>
                         <input
+                          id="adjust-brightness"
                           type="range"
                           min="50"
                           max="150"
@@ -1372,10 +1704,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         />
                       </div>
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-contrast" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <Contrast className="w-4 h-4" /> <T v={ui.contrast} />: <span dir="ltr">{imageAdjustments.contrast}%</span>
                         </label>
                         <input
+                          id="adjust-contrast"
                           type="range"
                           min="50"
                           max="150"
@@ -1385,10 +1718,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         />
                       </div>
                       <div>
-                        <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <label htmlFor="adjust-rotation" className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
                           <RotateCcw className="w-4 h-4" /> <T v={ui.rotation} />: <span dir="ltr">{imageAdjustments.rotation}°</span>
                         </label>
                         <input
+                          id="adjust-rotation"
                           type="range"
                           min="0"
                           max="360"
@@ -1405,6 +1739,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   pages={pages}
                   activeIndex={activePage}
                   onSelect={(index) => { setActivePage(index); setShowBoxEditor(false); }}
+                  onNextUnreviewed={nextUnreviewed}
                   darkMode={darkMode}
                   processingIndex={batch ? batch.active : (isProcessing ? activePage : null)}
                 />
@@ -1526,7 +1861,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     />
                   ) : (
                     <div className={`h-[240px] rounded-xl flex flex-col items-center justify-center gap-2 text-xs ${
-                      darkMode ? 'bg-white/5 text-gray-500' : 'bg-slate-100 text-slate-500'
+                      darkMode ? 'bg-white/5 text-gray-400' : 'bg-slate-100 text-slate-600'
                     }`}>
                       {page?.render ? (
                         <>
@@ -1562,14 +1897,16 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <> · <T v={ui.straightenedBy} /> <span dir="ltr">{preprocessInfo.skewAngle.toFixed(1)}°</span></>
                         )}
                         {ocrResult?.columns > 1 && (
-                          <> · {ocrResult.columns} columns, read {['uig', 'ara'].includes(ocrResult.language) ? 'right to left' : 'left to right'}</>
+                          <> · {fill(t(['uig', 'ara'].includes(ocrResult.language)
+                            ? { ug: '{n} ئىستون، ئوڭدىن سولغا ئوقۇلدى', en: '{n} columns, read right to left' }
+                            : { ug: '{n} ئىستون، سولدىن ئوڭغا ئوقۇلدى', en: '{n} columns, read left to right' }), { n: ocrResult.columns })}</>
                         )}
                       </span>
                       <button
                         onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
-                        className={`px-2.5 py-1 rounded-lg transition-all ${
+                        className={`min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg transition-all ${
                           showPreprocessedPreview
-                            ? 'bg-indigo-500 text-white'
+                            ? 'bg-indigo-600 text-white'
                             : darkMode ? 'bg-white/5 hover:bg-white/10' : 'bg-white hover:bg-slate-200 border border-slate-200'
                         }`}
                       >
@@ -1577,7 +1914,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </button>
                     </div>
                     <details className="mt-2">
-                      <summary className="cursor-pointer opacity-70 hover:opacity-100">
+                      <summary className="cursor-pointer hover:underline">
                         <T v={{ ug: fill(ui.stepsApplied.ug, { n: preprocessInfo.steps.length }), en: fill(ui.stepsApplied.en, { n: preprocessInfo.steps.length }) }} />
                       </summary>
                       <ul className="mt-1.5 space-y-0.5 ltr:pl-4 rtl:pr-4 list-disc opacity-80">
@@ -1589,12 +1926,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </div>
                 );
   const processingStatus = (
-                  <ProcessingStatus
-                    phase={progressPhase}
-                    progress={progress}
-                    batch={batch}
-                    darkMode={darkMode}
-                  />
+                  <Suspense fallback={<div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>}>
+                    <ProcessingStatus
+                      phase={progressPhase}
+                      progress={progress}
+                      batch={batch}
+                      darkMode={darkMode}
+                    />
+                  </Suspense>
   );
   const processButtons = (
                 <div className="flex justify-center gap-3 flex-wrap">
@@ -1634,23 +1973,40 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   );
   const comparing = docView === 'compare' && !showBoxEditor;
   /** Compare: the page image, scrollable, with zoom and the processed view. */
+  /** Compare shows the cleaned page with its lines linked to the text. */
+  const linking = canLink && compareLink;
   const compareImage = (
     <figure className="min-w-0 order-first md:order-last md:sticky md:top-[10rem]" data-testid="compare-image">
       <figcaption className="mb-2 flex items-center justify-between gap-2 flex-wrap">
         <span className={`text-sm flex items-center gap-2 ${textClass}`}>
           <ImageIcon className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-          <T v={docTabs.original} />
+          <T v={linking ? ui.engineSees : docTabs.original} />
         </span>
         <span className="flex items-center gap-1.5">
-          {preprocessInfo && (
+          {canLink && (
+            <button
+              type="button"
+              onClick={() => setCompareLink(!compareLink)}
+              aria-pressed={compareLink}
+              data-testid="link-lines"
+              className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                compareLink ? 'bg-indigo-600 text-white' : iconButtonClass
+              }`}
+              title={t(lineLinkCopy.toggleTitle)}
+            >
+              <Rows3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <T v={lineLinkCopy.toggle} />
+            </button>
+          )}
+          {preprocessInfo && !linking && (
             <button
               type="button"
               onClick={() => setShowPreprocessedPreview(!showPreprocessedPreview)}
               aria-pressed={showPreprocessedPreview}
-              className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                showPreprocessedPreview ? 'bg-indigo-500 text-white' : iconButtonClass
+              className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                showPreprocessedPreview ? 'bg-indigo-600 text-white' : iconButtonClass
               }`}
-              title="Show what the OCR engine read (the cleaned-up image)"
+              title={t(ui.engineSees)}
             >
               <T v={showPreprocessedPreview ? ui.showOriginal : ui.showProcessed} />
             </button>
@@ -1659,20 +2015,59 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             type="button"
             onClick={() => setCompareZoom(!compareZoom)}
             aria-pressed={compareZoom}
-            className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-500 text-white' : iconButtonClass}`}
-            title={compareZoom ? 'Fit the page to the column' : 'Zoom in to read small print'}
-            aria-label={compareZoom ? 'Zoom out' : 'Zoom in'}
+            className={`p-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${compareZoom ? 'bg-indigo-600 text-white' : iconButtonClass}`}
+            title={t(compareZoom ? { ug: 'بەتنى ئىستونغا سىغدۇرۇش', en: 'Fit the page to the column' } : { ug: 'ئۇششاق خەتنى ئوقۇش ئۈچۈن چوڭايتىش', en: 'Zoom in to read small print' })}
+            aria-label={t(compareZoom ? { ug: 'كىچىكلىتىش', en: 'Zoom out' } : { ug: 'چوڭايتىش', en: 'Zoom in' })}
           >
             {compareZoom ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
           </button>
         </span>
       </figcaption>
       <div
-        className={`rounded-xl border overflow-auto overscroll-contain h-[50vh] md:h-[calc(100vh-17rem)] min-h-72 ${
+        ref={linkScrollerRef}
+        className={`relative rounded-xl border overflow-auto overscroll-contain h-[50vh] md:h-[calc(100vh-17rem)] min-h-72 ${
           darkMode ? 'bg-white/5 border-white/15' : 'bg-slate-100 border-slate-300'
         }`}
       >
-        {image ? (
+        {linking ? (
+          <div className={`relative ${compareZoom ? 'w-[200%]' : 'w-full'}`} data-testid="linked-page">
+            <img
+              src={preprocessInfo.dataUrl}
+              alt={t(ui.engineSees)}
+              onLoad={(e) => setLinkImageSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+              onClick={() => setCompareZoom(!compareZoom)}
+              className={`block w-full ${compareZoom ? 'cursor-zoom-out' : 'cursor-zoom-in'}`}
+            />
+            {linkImageSize?.width > 0 && ocrLines.map((line, i) => {
+              const { x0, y0, x1, y1 } = line.bbox;
+              const W = linkImageSize.width;
+              const H = linkImageSize.height;
+              const active = i === activeLine;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  tabIndex={-1}
+                  data-line={i}
+                  aria-label={fill(t(lineLinkCopy.line), { n: i + 1 })}
+                  title={t(lineLinkCopy.hint)}
+                  onClick={(e) => { e.stopPropagation(); goToTextLine(i); }}
+                  className={`absolute rounded-sm transition-colors ${
+                    active
+                      ? 'bg-indigo-500/25 ring-2 ring-indigo-500'
+                      : 'hover:bg-indigo-500/10 hover:ring-1 hover:ring-indigo-400/60'
+                  }`}
+                  style={{
+                    left: `${(Math.max(0, x0 - 4) / W) * 100}%`,
+                    top: `${(Math.max(0, y0 - 4) / H) * 100}%`,
+                    width: `${((x1 - x0 + 8) / W) * 100}%`,
+                    height: `${((y1 - y0 + 8) / H) * 100}%`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        ) : image ? (
           <img
             src={showPreprocessedPreview && preprocessInfo
               ? preprocessInfo.dataUrl
@@ -1701,10 +2096,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           </div>
         )}
       </div>
+      {linking && linkNotice && (
+        <p className="mt-2 text-xs text-amber-500" role="status"><T v={linkNotice} /></p>
+      )}
     </figure>
   );
   const boxEditor = showBoxEditor && ocrResult && preprocessInfo && (
                 <div className="mb-4">
+                  <Suspense fallback={<div className="flex justify-center py-6"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>}>
                   <BoxEditor
                     key={`${page.id}-${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
                     result={ocrResult}
@@ -1713,6 +2112,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onApply={applyBoxEdits}
                     onClose={() => setShowBoxEditor(false)}
                   />
+                  </Suspense>
                 </div>
               );
   const aiPanel = aiAvailability?.available && (
@@ -1728,16 +2128,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <AlertTriangle className="w-4 h-4 mt-px text-amber-500 shrink-0" />
                           <span>
                             <span className={darkMode ? 'text-amber-300' : 'text-amber-700'}>
-                              This result looks unreliable.
+                              {t(aiCopy.unreliable)}
                             </span>{' '}
-                            {aiAvailability.label} reads handwriting and damaged scans far better
-                            than the on-device engine.
+                            {fill(t(aiCopy.unreliableHint), { name: aiAvailability.label })}
                           </span>
                         </>
                       ) : (
                         <>
                           <Sparkle className="w-4 h-4 mt-px text-indigo-400 shrink-0" />
-                          <span>Not quite right? Try a second opinion from {aiAvailability.label}.</span>
+                          <span>{fill(t(aiCopy.secondOpinion), { name: aiAvailability.label })}</span>
                         </>
                       )}
                     </div>
@@ -1750,12 +2149,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {isTranscribingWithAi ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Reading…</span>
+                          <T v={aiCopy.reading} />
                         </>
                       ) : (
                         <>
                           <Sparkle className="w-4 h-4" />
-                          <span>Improve with AI</span>
+                          <T v={aiCopy.improve} />
                         </>
                       )}
                     </button>
@@ -1763,22 +2162,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
                   {/* Sending the image off the device is worth stating plainly,
                       once, at the point of decision. */}
-                  <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70 flex items-center justify-between gap-3 flex-wrap`}>
-                    <span>Sends this image to {aiAvailability.label} for transcription. Nothing is stored.</span>
+                  <p className={`mt-2 text-[11px] ${textMutedClass} flex items-center justify-between gap-3 flex-wrap`}>
+                    <span>{fill(t(aiCopy.sends), { name: aiAvailability.label })}</span>
                     {aiQuota?.limit != null && (
                       <span
-                        className={aiQuota.remaining === 0 ? 'text-amber-400' : ''}
-                        title={`Resets ${new Date(aiQuota.resetAt).toLocaleString()}`}
+                        className={aiQuota.remaining === 0 ? (darkMode ? 'text-amber-300' : 'text-amber-800') : ''}
+                        title={fill(t(aiCopy.resets), { time: new Date(aiQuota.resetAt).toLocaleString() })}
                       >
-                        {aiQuota.remaining} / {aiQuota.limit} AI reads left today
+                        {fill(t(aiCopy.quota), { left: aiQuota.remaining, limit: aiQuota.limit })}
                       </span>
                     )}
                   </p>
 
                   {aiError && (
-                    <p className="mt-2 text-xs text-red-400 flex items-center gap-2">
+                    <p className={`mt-2 text-xs ${darkMode ? 'text-red-400' : 'text-red-700'} flex items-center gap-2`}>
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      {aiError}
+                      {t(aiError)}
                     </p>
                   )}
                 </div>
@@ -1788,7 +2187,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     <>
       {/* Main Content */}
       <main
-        className={`flex-1 ${hasResult ? 'py-5 md:py-6' : 'py-8 md:py-10'} px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
+        id="content"
+        tabIndex={-1}
+        className={`flex-1 focus:outline-none ${hasResult ? 'py-5 md:py-6' : 'py-8 md:py-10'} px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
       >
         <div className={`${hasResult ? 'max-w-[1600px]' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
           {/* Section Header */}
@@ -1801,14 +2202,21 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             {!hasResult && (
               <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
                 <T v={ui.pick} />
-                <T v={ui.pasteHint} className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400" />
+                <T v={ui.pasteHint} className={`text-xs px-2 py-0.5 rounded-full ${darkMode ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-800'}`} />
               </p>
             )}
           </div>
 
           {/* Language Selector */}
           <div className={hasResult ? 'mb-4' : 'mb-6'}>
-            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label={t(ui.textLanguage)}>
+            <div ref={languageGroupRef} className="relative flex items-center gap-2 flex-wrap justify-center" role="group" aria-label={t(ui.textLanguage)}>
+              {/* The chosen language's pill glides to the new choice. */}
+              <span
+                ref={languagePillRef}
+                className="glide absolute top-0 left-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20 pointer-events-none"
+                style={{ opacity: 0 }}
+                aria-hidden="true"
+              />
               <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
               {languages.map((lang) => {
                 const active = language === lang.code;
@@ -1816,6 +2224,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <button
                     key={lang.code}
                     type="button"
+                    data-text-lang={lang.code}
                     onClick={() => setLanguage(lang.code)}
                     aria-pressed={active}
                     title={uiLang === 'ug' ? lang.nameEn : lang.name}
@@ -1827,15 +2236,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
                     }`}
                   >
-                    {/* The chosen language's pill glides to the new choice. */}
-                    {active && (
-                      <motion.span
-                        layoutId="language-pill"
-                        className="absolute inset-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20"
-                        transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
-                        aria-hidden="true"
-                      />
-                    )}
                     {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
                     <T v={{ ug: lang.name, en: lang.nameEn }} className="relative" />
                   </button>
@@ -1859,7 +2259,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.01]' : ''
             }`}
           >
-            {!hasDocument ? uploadArea : hasResult ? (
+            {!hasDocument ? <>{uploadArea}{savedWorkList}</> : hasResult ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-3 flex-wrap">
                   <button
@@ -1978,14 +2378,16 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         </span>
                       )}
                     </h2>
-                    <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
+                    <div className={`text-xs ${textMutedClass} flex items-center gap-x-2 gap-y-0.5 flex-wrap`}>
                       <T v={{ ug: fill(ui.words.ug, { n: wordCount }), en: fill(ui.words.en, { n: wordCount }) }} />
                       <span>•</span>
                       <T v={{ ug: fill(ui.chars.ug, { n: charCount }), en: fill(ui.chars.en, { n: charCount }) }} />
                       {confidence !== null && confidence !== undefined && (
                         <>
                           <span>•</span>
-                          <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
+                          <span className={darkMode
+                            ? (confidence > 80 ? 'text-green-400' : confidence > 60 ? 'text-yellow-400' : 'text-red-400')
+                            : (confidence > 80 ? 'text-green-700' : confidence > 60 ? 'text-amber-700' : 'text-red-700')}>
                             <T v={{ ug: fill(ui.confidence.ug, { n: confidence }), en: fill(ui.confidence.en, { n: confidence }) }} />
                           </span>
                         </>
@@ -1993,9 +2395,21 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {aiResult && (
                         <>
                           <span>•</span>
-                          <span className="text-indigo-400 flex items-center gap-1">
+                          <span className={`flex items-center gap-1 ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>
                             <Sparkle className="w-3 h-3" />
                             {aiResult.sourceLabel}
+                          </span>
+                        </>
+                      )}
+                      {saveState && (
+                        <>
+                          <span>•</span>
+                          <span
+                            className={saveState === 'error' ? (darkMode ? 'text-amber-400' : 'text-amber-700') : (darkMode ? 'text-emerald-400' : 'text-emerald-700')}
+                            data-testid="save-state"
+                            role={saveState === 'error' ? 'alert' : undefined}
+                          >
+                            <T v={saveState === 'error' ? jobsCopy.saveFailed : jobsCopy.saved} />
                           </span>
                         </>
                       )}
@@ -2028,7 +2442,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onClick={speakText}
                     className={`p-2.5 rounded-xl transition-all ${
                       isSpeaking
-                        ? 'bg-indigo-500 text-white'
+                        ? 'bg-indigo-600 text-white'
                         : iconButtonClass
                     }`}
                     title={t(ui.speak)}
@@ -2057,7 +2471,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onGroundTruth={downloadGroundTruth}
                     canGroundTruth={groundTruthAvailable}
                     onFormattedText={formatted ? downloadFormattedText : null}
-                    formattedLabel={formatted ? READING_MODE_NAMES[readingMode] : null}
+                    formattedLabel={formatted ? readingModeNames[readingMode] : null}
                   />
 <button
                     onClick={shareToWhatsApp}
@@ -2098,17 +2512,32 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
                           badge: imlaCheck.activePageIssues.length + unsure.length,
                           badgeTone: imlaCheck.activePageIssues.length ? 'red' : 'amber',
-                          title: 'The text with misspelled words and unsure readings marked',
+                          title: t({ ug: 'خاتا يېزىلغان ۋە ئىشەنچسىز ئوقۇلغان سۆزلەر بەلگىلەنگەن تېكىست', en: 'The text with misspelled words and unsure readings marked' }),
                         }] : []),
                         { id: 'original', icon: ImageIcon, ...docTabs.original },
-                        { id: 'compare', icon: Columns2, ...docTabs.compare, title: 'The page image beside the text, to read and fix at once' },
+                        { id: 'compare', icon: Columns2, ...docTabs.compare, title: t({ ug: 'بەت رەسىمى تېكىستنىڭ يېنىدا: ئوقۇپ تۇرۇپ تۈزىتىش ئۈچۈن', en: 'The page image beside the text, to read and fix at once' }) },
                       ]}
                     />
                     <div className="flex items-center gap-2 flex-wrap">
                       {isEdited && (
-                        <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
+                        <span className={`px-2.5 py-1 rounded-full text-xs ${darkMode ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-900'}`} data-testid="edited-badge">
                           <T v={ui.edited} />
                         </span>
+                      )}
+                      {text.trim() && (
+                        <button
+                          type="button"
+                          onClick={toggleReviewed}
+                          aria-pressed={Boolean(page?.reviewed)}
+                          data-testid="mark-reviewed"
+                          className={page?.reviewed
+                            ? `${editButtonBase} border-emerald-600 bg-emerald-700 text-white`
+                            : editButtonClass}
+                          title={t(jobsCopy.reviewedTitle)}
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          <T v={page?.reviewed ? jobsCopy.reviewed : jobsCopy.markReviewed} />
+                        </button>
                       )}
                       {ocrResult?.lines?.length > 0 && preprocessInfo && (
                       <button
@@ -2176,7 +2605,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   onDiscardCopy={() => setCopyEdit(null)}
                   onKeepCopy={() => setCopyEdit(keepCopy(copyEdit, formatted.text))}
                   darkMode={darkMode}
-                  modeLabel={READING_MODE_NAMES[readingMode]}
+                  modeLabel={readingModeNames[readingMode]}
                   onBack={() => setReadingMode('original')}
                   onEdit={() => {
                     setReadingMode('original');
@@ -2198,6 +2627,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     ref={textAreaRef}
                     value={text}
                     onChange={(e) => setText(e.target.value, 'typing')}
+                    onSelect={comparing && linking ? onTextCaret : undefined}
                     placeholder={isMultiPage && !text ? fill(t(ui.notReadYet), { n: activePage + 1 }) : undefined}
                     className={`w-full ${comparing ? 'h-[60vh] md:h-[calc(100vh-19rem)]' : 'h-[55vh]'} min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"
@@ -2218,7 +2648,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {imlaCheck.hasResults ? (
                           <span className="flex items-center gap-2">
                             <span className="w-6 border-b-2 border-dotted border-red-400" aria-hidden="true" />
-                            <span className="tabular-nums font-semibold text-red-400">{imlaCheck.activePageIssues.length}</span>
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-red-400' : 'text-red-700'}`}>{imlaCheck.activePageIssues.length}</span>
                             <T v={flaggedLegend.spelling} />
                           </span>
                         ) : (
@@ -2229,12 +2659,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         {unsure.length > 0 && (
                           <span className="flex items-center gap-2" title={`Words the engine read with under ${UNSURE_BELOW}% confidence`}>
                             <span className="w-6 border-b-2 border-dotted border-amber-400" aria-hidden="true" />
-                            <span className="tabular-nums font-semibold text-amber-400">{unsure.length}</span>
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>{unsure.length}</span>
                             <T v={flaggedLegend.unsure} />
                           </span>
                         )}
                         {unsure.length > 0 && (
-                          <span className="flex items-center gap-2 opacity-80">
+                          <span className="flex items-center gap-2">
                             <T v={flaggedLegend.unsureHint} />
                           </span>
                         )}
@@ -2287,15 +2717,16 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         id: 'spelling', icon: SpellCheck, ...toolTabs.spelling,
                         badge: imlaCheck.hasResults ? (imlaCheck.summary?.list?.length ?? null) : null,
                         badgeTone: imlaCheck.summary?.list?.length ? 'red' : 'green',
-                        title: 'Check spelling with Imla (441,000-word dictionary, online)',
+                        title: t(imlaCopy.tabTitle),
                       },
                       {
                         id: 'quick', icon: Zap, ...toolTabs.quick,
                         badge: quickCount || null,
-                        title: 'Instant check on this device, offline: likely recognition errors and clean-ups',
+                        title: t(textCheckCopy.tabTitle),
                       },
+                      { id: 'find', icon: Search, ...findCopy.tab, title: t(findCopy.tabTitle) },
                       { id: 'format', icon: BookOpenText, ...toolTabs.format, badge: readingMode !== 'original' ? '✓' : null, badgeTone: 'green' },
-                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: 'A second reading by an AI model' }] : []),
+                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: t(aiCopy.tabTitle) }] : []),
                     ]}
                   />
                   <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
@@ -2319,6 +2750,19 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         embedded
                         onSummary={setQuickCount}
                       />
+                    </div>
+                    <div id="tools-panel-find" role="tabpanel" aria-labelledby="tools-tab-find" hidden={toolTab !== 'find'}>
+                      <Suspense fallback={null}>
+                        <FindReplacePanel
+                          texts={pageTexts}
+                          activePage={activePage}
+                          darkMode={darkMode}
+                          onGoTo={goToMatch}
+                          onReplaceInPage={setPageText}
+                          getCaret={findCaret}
+                          focusSignal={findFocus}
+                        />
+                      </Suspense>
                     </div>
                     <div id="tools-panel-format" role="tabpanel" aria-labelledby="tools-tab-format" hidden={toolTab !== 'format'}>
                       {text.trim() ? (
@@ -2346,22 +2790,31 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         </div>
       </main>
 
+      {showScanner && (
+        <Suspense fallback={null}>
+          <BookScanner onDone={loadScannedPages} onClose={() => setShowScanner(false)} />
+        </Suspense>
+      )}
+
       {/* History Modal */}
       {showHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowHistory(false)}>
-          <div
-            className={`w-full max-w-2xl max-h-[80vh] rounded-2xl p-6 overflow-hidden ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
+          <DialogPanel
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="history-title"
+            className={`w-full max-w-2xl focus:outline-none max-h-[80vh] rounded-2xl p-6 overflow-hidden ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <h3 className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
+              <h3 id="history-title" className={`text-lg font-semibold flex items-center gap-2 ${textClass}`}>
                 <History className="w-5 h-5 text-indigo-400" />
                 <T v={ui.historyTitle} />
               </h3>
               <div className="flex gap-2">
                 <button
                   onClick={() => historyImportRef.current?.click()}
-                  className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                  className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}
                   title={t(ui.historyImport)}
                   aria-label={t(ui.historyImport)}
                 >
@@ -2378,7 +2831,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <>
                     <button
                       onClick={exportHistoryFile}
-                      className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-500 hover:bg-slate-100'}`}
+                      className={`p-2 rounded-lg ${darkMode ? 'text-gray-400 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'}`}
                       title={t(ui.historyExport)}
                       aria-label={t(ui.historyExport)}
                     >
@@ -2397,6 +2850,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 <button
                   onClick={() => setShowHistory(false)}
                   className={`p-2 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
+                  aria-label={t(ui.close)}
+                  title={t(ui.close)}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2439,7 +2894,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                 ))
               )}
             </div>
-          </div>
+          </DialogPanel>
         </div>
       )}
 

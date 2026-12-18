@@ -4,15 +4,24 @@ import { usePathname, routeFor, navigate, ROUTES } from './routing/router';
 import { useDocumentMeta } from './routing/documentMeta';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
-import ShortcutsModal from './components/layout/ShortcutsModal';
-import Guide from './components/Guide';
 import HomePage from './pages/HomePage';
-import { loading as loadingCopy } from './content/landing';
+import { loading as loadingCopy, header as headerCopy } from './content/landing';
 import { T } from './i18n/language';
 
 // The OCR page carries the engine (tesseract.js), pdf.js and the lexicon, so
 // it is its own chunk, loaded only when /ocr is opened.
 const OcrPage = lazy(() => import('./pages/OcrPage'));
+// The Guide and the shortcuts dialog open on demand. They are fetched once
+// the page is idle, so they still open at once (and offline), without
+// weighing on the first screen.
+const loadGuide = () => import('./components/Guide');
+const loadShortcuts = () => import('./components/layout/ShortcutsModal');
+const Guide = lazy(loadGuide);
+const ShortcutsModal = lazy(loadShortcuts);
+if (typeof window !== 'undefined') {
+  const idle = window.requestIdleCallback ?? ((run) => setTimeout(run, 2000));
+  idle(() => { loadGuide(); loadShortcuts(); });
+}
 
 /** The guide section named by the URL hash, '' for the guide's top, or null. */
 function guideSectionFromHash() {
@@ -123,6 +132,19 @@ function App() {
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-300 ${bgClass}`}>
+      {/* Hidden until focused: the first Tab offers to jump past the header. */}
+      <a
+        href="#content"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById('content');
+          target?.focus();
+          target?.scrollIntoView({ block: 'start' });
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-indigo-700 focus:text-white focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        <T v={headerCopy.skip} />
+      </a>
       {isHome ? (
         <HomePage darkMode={darkMode} header={header} />
       ) : (
@@ -130,7 +152,7 @@ function App() {
           {header}
           <Suspense
             fallback={(
-              <main className={`flex-1 flex flex-col items-center justify-center gap-2 py-24 ${darkMode ? 'text-gray-400' : 'text-slate-500'}`} aria-busy="true">
+              <main className={`flex-1 flex flex-col items-center justify-center gap-2 py-24 ${darkMode ? 'text-gray-400' : 'text-slate-600'}`} aria-busy="true">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-400" aria-hidden="true" />
                 <T v={loadingCopy} />
               </main>
@@ -149,11 +171,12 @@ function App() {
 
       <Footer darkMode={darkMode} />
 
-      {guideSection !== null && (
-        <Guide section={guideSection} darkMode={darkMode} onClose={closeGuide} onSection={showGuideSection} />
-      )}
-
-      {showShortcuts && <ShortcutsModal darkMode={darkMode} onClose={() => setShowShortcuts(false)} />}
+      <Suspense fallback={null}>
+        {guideSection !== null && (
+          <Guide section={guideSection} darkMode={darkMode} onClose={closeGuide} onSection={showGuideSection} />
+        )}
+        {showShortcuts && <ShortcutsModal darkMode={darkMode} onClose={() => setShowShortcuts(false)} />}
+      </Suspense>
     </div>
   );
 }

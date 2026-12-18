@@ -66,3 +66,15 @@ export function downloadBlob(data, filename, type) {
   // Revoke on the next tick: Safari cancels the download if the URL goes first.
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+/**
+ * Every page's text in one file, each under a marker line, so a page can be
+ * found in the file: a blank line alone is also a paragraph break. Pages that
+ * gave no text keep their marker, so the numbering matches the source.
+ *
+ * @param {string[]} texts  one per page, in order
+ * @returns {string}
+ */
+export function joinPagesForText(texts) {
+  return `${texts.map((t, i) => `--- بەت ${i + 1} / Page ${i + 1} ---\n${(t ?? '').trim()}`).join('\n\n')}\n`;
+}
