@@ -464,3 +464,30 @@ export const pageStripCopy = {
   empty: { ug: '{name} — تېكىست تېپىلمىدى', en: '{name} — no text found' },
   reviewed: { ug: '{name} — تەكشۈرۈلدى', en: '{name} — reviewed' },
 };
+
+/** The book scanner (camera, page after page). */
+export const scannerCopy = {
+  title: { ug: 'بەت سكانېرلاش', en: 'Scan pages' },
+  hint: { ug: 'بەتنى رامكىغا كىرگۈزۈپ، كۇنۇپكىنى بېسىڭ. كېيىنكى بەتنى ئېچىپ، يەنە بېسىڭ.', en: 'Fit the page in the frame and press the button. Turn the page and press again.' },
+  pageFound: { ug: 'بەت تېپىلدى', en: 'Page found' },
+  capture: { ug: 'رەسىمگە ئېلىش', en: 'Take photo' },
+  retakeHint: { ug: '{n}-بەتنى قايتا ئالىدۇ', en: 'Retaking page {n}' },
+  cancelRetake: { ug: 'قايتا ئېلىشنى بىكار قىلىش', en: 'Cancel retake' },
+  retake: { ug: 'قايتا ئېلىش', en: 'Retake' },
+  remove: { ug: 'بۇ بەتنى ئۆچۈرۈش', en: 'Remove this page' },
+  earlier: { ug: 'ئالدىغا يۆتكەش', en: 'Move earlier' },
+  later: { ug: 'كەينىگە يۆتكەش', en: 'Move later' },
+  page: { ug: '{n}-بەت', en: 'Page {n}' },
+  done: { ug: 'تامام · {n}', en: 'Done ({n})' },
+  doneTitle: { ug: '{n} بەت بىلەن داۋاملاشتۇرۇش', en: 'Continue with {n} pages' },
+  close: { ug: 'يېپىش', en: 'Close' },
+  discardConfirm: { ug: 'ئېلىنغان {n} بەتنى تاشلامسىز؟', en: 'Discard the {n} pages taken?' },
+  starting: { ug: 'كامېرا ئېچىلىۋاتىدۇ…', en: 'Starting the camera…' },
+  noCamera: {
+    ug: 'بۇ يەردە كامېرانى بىۋاسىتە ئاچقىلى بولمىدى. تېلېفوننىڭ كامېراسى بىلەن بىر-بىرلەپ رەسىمگە ئالالايسىز.',
+    en: 'The camera could not be opened here. You can still take the pages one by one with your phone’s camera.',
+  },
+  addPhoto: { ug: 'بەتنى رەسىمگە ئېلىش', en: 'Photograph a page' },
+  straightenNote: { ug: 'ئوقۇغاندا بەتلەر ئاپتوماتىك تۈزلىنىدۇ.', en: 'Pages are straightened automatically when they are read.' },
+  name: { ug: 'سكانېر {date}', en: 'Scan {date}' },
+};

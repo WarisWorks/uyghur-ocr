@@ -66,7 +66,7 @@ const SECTIONS = [
     en: 'Upload',
     items: [
       { icon: ImagePlus, ug: 'رەسىمنى سۆرەپ تاشلاڭ، تاللاڭ ياكى Ctrl+V بىلەن چاپلاڭ. باش بەتتە چاپلىسىڭىزمۇ بولىدۇ.', en: 'Drag an image in, choose one, or paste it with Ctrl+V, even on the home page.' },
-      { icon: Camera, ug: 'تېلېفوندا «كامېرا» بىلەن بىۋاسىتە رەسىمگە ئالالايسىز.', en: 'On a phone, take a photo directly with Camera.' },
+      { icon: Camera, ug: '«كامېرا» كىتاب سكانېرىنى ئاچىدۇ: بەتنى رامكىغا كىرگۈزۈپ بېسىڭ، بەتنى ئېچىپ يەنە بېسىڭ. بەتلەرنى رەتلەش، ئۆچۈرۈش ياكى قايتا ئېلىش مۇمكىن؛ «تامام» نى باسسىڭىز ھەممىسى بىر ھۆججەت بولىدۇ.', en: 'Camera opens the book scanner: frame the page and press, turn the page and press again. Reorder, remove or retake pages; Done makes them one document.' },
       { icon: FileText, ug: 'PDF ياكى بىر قانچە رەسىم يۈكلىسىڭىز، ھەر بىرى ئايرىم بەت بولىدۇ. «بۇ بەت» ياكى «بارلىق بەتلەر» نى ئوقۇيالايسىز؛ [ ۋە ] بىلەن بەت ئالماشتۇرىسىز.', en: 'A PDF or several images become pages. Read This page or All pages; [ and ] move between them.' },
     ],
   },

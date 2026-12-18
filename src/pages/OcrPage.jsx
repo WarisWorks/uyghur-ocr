@@ -13,7 +13,7 @@ import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
-  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy, scannerCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
@@ -41,6 +41,7 @@ import { listJobs, loadJob, saveJob, removeJob, worthSaving } from '../storage/j
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
 import FindReplacePanel from '../components/FindReplacePanel';
+import BookScanner from '../components/BookScanner';
 import { splitLines, lineAt, linkLines, textLineFor } from '../editing/lineLink';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
@@ -186,6 +187,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const [savedJobs, setSavedJobs] = useState([]);
   const [saveState, setSaveState] = useState(null); // 'saved' | 'error'
   const [openingJob, setOpeningJob] = useState(false);
+  /** The book scanner (camera, page after page) is open. */
+  const [showScanner, setShowScanner] = useState(false);
   /** The PDFs of the document, kept for saving: [{name, blob}]. */
   const pdfSourcesRef = useRef([]);
   const [historyNotice, setHistoryNotice] = useState(null);
@@ -227,7 +230,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
-  const cameraInputRef = useRef(null);
   const historyImportRef = useRef(null);
   const dropZoneRef = useRef(null);
   /** Open PDFs, closed when the document is cleared. */
@@ -1277,6 +1279,33 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     window.open(`https://t.me/share/url?text=${encodeURIComponent(text)}`, '_blank');
   };
 
+  /** Pages from the book scanner become a document, one photo per page. */
+  const loadScannedPages = (urls) => {
+    setShowScanner(false);
+    if (!urls.length) return;
+    resetDocumentState();
+    const created = urls.map((url, i) => makePage({
+      name: fill(t(scannerCopy.page), { n: i + 1 }),
+      image: url,
+      thumb: url,
+    }));
+    setPages(created);
+    setActivePage(0);
+    setDocumentId(newId());
+    setDocumentName(fill(t(scannerCopy.name), { date: new Date().toLocaleDateString(uiLang === 'ug' ? 'ug' : 'en') }));
+    // Small thumbnails for the page strip, in the background.
+    (async () => {
+      for (const page of created) {
+        try {
+          const thumb = await downscaleToDataUrl(page.image, 240, 0.7);
+          setPages((prev) => prev.map((p) => (p.id === page.id ? { ...p, thumb } : p)));
+        } catch {
+          // The full photo stays as the thumbnail.
+        }
+      }
+    })();
+  };
+
   /** Open saved work: the PDFs again, and every page as it was left. */
   const continueJob = async (id) => {
     setOpeningJob(true);
@@ -1432,7 +1461,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   <FileUpload
                     darkMode={darkMode}
                     onChange={(files) => processFiles(files)}
-                    onCameraClick={() => cameraInputRef.current?.click()}
+                    onCameraClick={() => setShowScanner(true)}
                   />
                 )}
                 <input
@@ -1441,14 +1470,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   onChange={handleImageUpload}
                   accept="image/*,application/pdf"
                   multiple
-                  className="hidden"
-                />
-                <input
-                  type="file"
-                  ref={cameraInputRef}
-                  onChange={handleImageUpload}
-                  accept="image/*"
-                  capture="environment"
                   className="hidden"
                 />
                 {inputError && (
@@ -1843,7 +1864,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <> · <T v={ui.straightenedBy} /> <span dir="ltr">{preprocessInfo.skewAngle.toFixed(1)}°</span></>
                         )}
                         {ocrResult?.columns > 1 && (
-                          <> · {ocrResult.columns} columns, read {['uig', 'ara'].includes(ocrResult.language) ? 'right to left' : 'left to right'}</>
+                          <> · {fill(t(['uig', 'ara'].includes(ocrResult.language)
+                            ? { ug: '{n} ئىستون، ئوڭدىن سولغا ئوقۇلدى', en: '{n} columns, read right to left' }
+                            : { ug: '{n} ئىستون، سولدىن ئوڭغا ئوقۇلدى', en: '{n} columns, read left to right' }), { n: ocrResult.columns })}</>
                         )}
                       </span>
                       <button
@@ -2724,6 +2747,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           )}
         </div>
       </main>
+
+      {showScanner && <BookScanner onDone={loadScannedPages} onClose={() => setShowScanner(false)} />}
 
       {/* History Modal */}
       {showHistory && (
