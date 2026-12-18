@@ -1444,6 +1444,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const turnedImage = rotatedCompare && rotatedCompare.source === image && rotatedCompare.angle === compareRotation
     ? rotatedCompare.url
     : null;
+  /** The preview shows the page as it will be read (turned, when a rotation is set). */
+  const previewTurned = !compareRotation || Boolean(turnedImage);
   /** Under the page preview: choose a part of the page to read. */
   const areaControls = image && !showingProcessed && (
     <div className="mt-3 flex items-center justify-center gap-2 flex-wrap text-sm" data-testid="area-controls">
@@ -1503,8 +1505,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <RegionSelector
                       src={compareRotation ? (turnedImage ?? image) : image}
                       alt="Uploaded"
-                      region={pageRegion}
-                      editing={selectingArea}
+                      // With a rotation set, boxes are drawn on (and cut from) the
+                      // turned page: until its preview matches this page, show no
+                      // box and allow no drawing, or the box would be measured on
+                      // the unturned image.
+                      region={previewTurned ? pageRegion : null}
+                      editing={selectingArea && previewTurned}
                       onChange={(next) => patchPage(activePage, { region: next })}
                       imgClassName={`${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} rounded-xl`}
                       imgStyle={{ filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)` }}
