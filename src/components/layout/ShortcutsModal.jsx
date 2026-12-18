@@ -1,16 +1,6 @@
 import { Keyboard, X } from 'lucide-react';
 import { textClass, textMutedClass } from '../../ui/theme';
-
-const SHORTCUTS = [
-  { key: 'Ctrl + V', action: 'Paste image from clipboard' },
-  { key: 'Ctrl + Enter', action: 'Process image (OCR)' },
-  { key: 'Ctrl + C', action: 'Copy extracted text' },
-  { key: 'Ctrl + S', action: 'Download text file' },
-  { key: 'Ctrl + Z  /  Ctrl + Y', action: 'Undo / redo a change (outside the text box)' },
-  { key: '[  /  ]', action: 'Previous / next page' },
-  { key: '?', action: 'Show shortcuts' },
-  { key: 'Esc', action: 'Close modals' },
-];
+import { shortcuts } from '../../content/ocr';
 
 /** The keyboard shortcuts dialog, opened from the header or with "?". */
 export default function ShortcutsModal({ darkMode, onClose }) {
@@ -20,31 +10,37 @@ export default function ShortcutsModal({ darkMode, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
-        className={`w-full max-w-md rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
+        // Never taller than the screen: the title and close button stay in
+        // place and the list scrolls (the bilingual rows wrap on phones).
+        className={`w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 shrink-0">
           <h2 id="shortcuts-title" className={`text-lg font-semibold flex items-center gap-2 ${textClass(darkMode)}`}>
             <Keyboard className="w-5 h-5 text-indigo-400" aria-hidden="true" />
-            Keyboard Shortcuts
+            <span lang="ug" className="uyghur-text">{shortcuts.title.ug}</span>
+            <span lang="en" className={`text-sm font-normal ${textMutedClass(darkMode)}`}>{shortcuts.title.en}</span>
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={`${shortcuts.close.ug} · ${shortcuts.close.en}`}
             className={`p-2 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="space-y-3">
-          {SHORTCUTS.map(({ key, action }) => (
-            <div key={key} className={`flex items-center justify-between py-2 border-b ${darkMode ? 'border-white/5' : 'border-slate-100'}`}>
-              <span className={textMutedClass(darkMode)}>{action}</span>
-              <kbd className={`px-2 py-1 rounded text-xs font-mono ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`}>{key}</kbd>
-            </div>
+        <ul className="space-y-1 min-h-0 overflow-y-auto overscroll-contain -me-2 pe-2" data-testid="shortcuts-list">
+          {shortcuts.items.map(({ key, ug, en }) => (
+            <li key={key} className={`flex items-center justify-between gap-4 py-2 border-b ${darkMode ? 'border-white/5' : 'border-slate-100'}`}>
+              <span className="flex flex-col leading-tight min-w-0">
+                <span lang="ug" className={`uyghur-text ${textClass(darkMode)}`}>{ug}</span>
+                <span lang="en" dir="ltr" className={`text-xs text-right ${textMutedClass(darkMode)}`}>{en}</span>
+              </span>
+              <kbd dir="ltr" className={`shrink-0 px-2 py-1 rounded text-xs font-mono whitespace-pre ${darkMode ? 'bg-white/10 text-gray-200' : 'bg-slate-100 text-slate-700'}`}>{key}</kbd>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     </div>
   );

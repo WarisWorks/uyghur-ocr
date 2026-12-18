@@ -28,3 +28,45 @@ export const sourceBar = {
   allPages: { ug: 'بارلىق بەتلەر', en: 'All pages' },
   thisPage: { ug: 'بۇ بەت', en: 'This page' },
 };
+
+/** The keyboard shortcuts dialog. */
+export const shortcuts = {
+  title: { ug: 'قىسقا كۇنۇپكىلار', en: 'Keyboard shortcuts' },
+  close: { ug: 'يېپىش', en: 'Close' },
+  items: [
+    { key: 'Ctrl + V', ug: 'رەسىمنى چاپلاش', en: 'Paste an image from the clipboard' },
+    { key: 'Ctrl + Enter', ug: 'تېكىست ئېلىش (OCR)', en: 'Read the page (OCR)' },
+    { key: 'Ctrl + C', ug: 'تېكىستنى كۆچۈرۈش', en: 'Copy the extracted text' },
+    { key: 'Ctrl + S', ug: 'تېكىست ھۆججىتىنى چۈشۈرۈش', en: 'Download the text file' },
+    { key: 'Ctrl + Z  /  Ctrl + Y', ug: 'ئەمەلدىن قالدۇرۇش / قايتا ئىشلىتىش', en: 'Undo / redo a change (outside the text box)' },
+    { key: '[  /  ]', ug: 'ئالدىنقى / كېيىنكى بەت', en: 'Previous / next page' },
+    { key: '?', ug: 'قىسقا كۇنۇپكىلارنى كۆرسىتىش', en: 'Show the shortcuts' },
+    { key: 'Esc', ug: 'كۆزنەكنى يېپىش', en: 'Close dialogs' },
+  ],
+};
+
+/** The legend of the Flagged view: what the two kinds of marks mean. */
+export const flaggedLegend = {
+  spelling: { ug: 'ئىملا خاتالىقى', en: 'Misspelled (Imla)' },
+  unsure: { ug: 'ئىشەنچسىز ئوقۇلغان', en: 'Unsure reading' },
+  unsureHint: {
+    ug: 'سېرىق سۆزنى چېكىپ تېكىستتە تۈزىتىڭ',
+    en: 'Click an amber word to fix it in the text',
+  },
+  runCheck: {
+    ug: 'ئىملا تەكشۈرۈش خاتا يېزىلغان سۆزلەرنىمۇ بەلگىلەيدۇ',
+    en: 'Run the spelling check to also mark misspelled words',
+  },
+};
+
+/** Image Tools: straighten a photographed page. */
+export const straighten = {
+  label: { ug: 'بەتنى تۈزلەش', en: 'Straighten page' },
+  hint: {
+    ug: 'يانتۇ تارتىلغان بەتنى تېپىپ تۈز قىلىدۇ',
+    en: 'Finds a page photographed at an angle and flattens it',
+  },
+  on: { ug: 'ئاپتوماتىك', en: 'Auto' },
+  off: { ug: 'تاقاق', en: 'Off' },
+  done: { ug: 'بەت تۈزلەندى', en: 'page straightened' },
+};

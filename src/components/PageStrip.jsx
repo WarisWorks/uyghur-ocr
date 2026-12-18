@@ -8,7 +8,9 @@ import { Loader2, FileText } from 'lucide-react';
  * reads at a glance as "done up to here". Only shown when there is more than
  * one page; a single image keeps the original single-preview layout.
  */
+/** `processingIndex`: the page being read; or an array of them when pages are read side by side. */
 export default function PageStrip({ pages, activeIndex, onSelect, darkMode, processingIndex }) {
+  const processing = Array.isArray(processingIndex) ? processingIndex : [processingIndex];
   const activeRef = useRef(null);
 
   // Keep the active page in view as the user pages through a long document.
@@ -37,7 +39,7 @@ export default function PageStrip({ pages, activeIndex, onSelect, darkMode, proc
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Pages">
         {pages.map((page, index) => {
           const active = index === activeIndex;
-          const status = processingIndex === index
+          const status = processing.includes(index)
             ? 'processing'
             : page.outcome === 'failed' ? 'failed'
               : page.outcome === 'empty' ? 'empty'

@@ -6,15 +6,17 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
-import { docTabs, toolTabs, sourceBar } from '@/content/ocr';
+import { docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy } from '@/content/ocr';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
 import { betterResult, letterCount, MIN_LETTERS, needsOriginalFallback } from '../ocr/fallback';
-import { recognize, terminateWorker, SEGMENTATION_MODES } from '../ocr/engine';
+import {
+  recognize, terminateWorker, SEGMENTATION_MODES, setWorkerPoolSize, getWorkerPoolSize, warmUpWorker,
+} from '../ocr/engine';
 import { allWords } from '../ocr/document';
 import {
   transcribeWithVisionModel,
@@ -46,6 +48,8 @@ import ExportMenu from '../components/ExportMenu';
 import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
 import { createProgressTracker } from '../ocr/progress';
+import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
+import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
 
@@ -120,6 +124,18 @@ function pageList(numbers) {
   return out.join(', ');
 }
 
+/**
+ * How many pages to read side by side: up to 3 on a computer with the cores
+ * and memory for it, 1 on a phone (each engine worker holds a lot of memory).
+ */
+function parallelPages(total) {
+  if (total < 2 || typeof navigator === 'undefined') return 1;
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) return 1;
+  const cores = navigator.hardwareConcurrency || 2;
+  const memoryGb = navigator.deviceMemory ?? 8;
+  return Math.max(1, Math.min(3, Math.floor(cores / 2), memoryGb >= 4 ? 3 : 1, total));
+}
+
 /** Where the chosen document view (Text or Compare) is remembered. */
 const DOC_VIEW_KEY = 'ocr.docView';
 
@@ -177,6 +193,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // Preprocessing + segmentation controls
   const [preprocessPreset, setPreprocessPreset] = useState('auto');
+  // Find a page photographed at an angle and correct its perspective.
+  const [straightenPage, setStraightenPage] = useState(true);
   const [segmentationMode, setSegmentationMode] = useState('auto');
   const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
 
@@ -262,6 +280,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // document once chosen; the other views are not.
   const [docTab, setDocTab] = useState(preferredDocView);
   const [compareZoom, setCompareZoom] = useState(false);
+  // Compare shows the page turned as set in Image Tools (the OCR reads it
+  // turned too). A rotated copy, made after the slider settles.
+  const [rotatedCompare, setRotatedCompare] = useState(null);
   const chooseDocTab = (id) => {
     setShowBoxEditor(false);
     setDocTab(id);
@@ -278,7 +299,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   useEffect(() => {
     // In Compare the reader chose the image beside the text; keep it.
     if (imlaHasResults) setDocTab((tab) => (tab === 'compare' ? tab : 'flagged'));
-    else setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
   }, [imlaHasResults]);
 
   const pageHistory = page ? editHistory[page.id] : undefined;
@@ -289,6 +309,46 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     setEditHistory((prev) => ({ ...prev, [page.id]: step.history }));
     patchPage(activePage, { text: step.snapshot.text, doc: step.snapshot.doc ?? null });
   }, [page, activePage, patchPage, editHistory]);
+  const compareRotation = normalizeAngle(imageAdjustments.rotation);
+  const compareSource = pages[activePage]?.image ?? null;
+  useEffect(() => {
+    if (docTab !== 'compare' || !compareSource || compareRotation === 0) {
+      setRotatedCompare(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      rotateDataUrl(compareSource, compareRotation)
+        .then((url) => { if (!cancelled) setRotatedCompare({ source: compareSource, angle: compareRotation, url }); })
+        .catch(() => { if (!cancelled) setRotatedCompare(null); });
+    }, 150);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [docTab, compareSource, compareRotation]);
+
+  // Words the engine read with low confidence, found in the current text.
+  // Only for Tesseract results, which carry a confidence per word.
+  const unsure = useMemo(
+    () => (ocrResult?.lines?.length && !aiResult ? unsureSpans(text, ocrResult) : []),
+    [text, ocrResult, aiResult],
+  );
+  const hasFlagged = imlaCheck.hasResults || unsure.length > 0;
+  useEffect(() => {
+    if (!hasFlagged) setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
+  }, [hasFlagged]);
+  /** An unsure word clicked in the Flagged view: select it in the editable text. */
+  const pickUnsure = (span) => {
+    setDocTab('edit');
+    setTimeout(() => {
+      const box = textAreaRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(span.start, span.end);
+      // Bring the selection into view: blur and focus again scroll to the caret.
+      box.blur();
+      box.focus();
+    }, 0);
+  };
+
   // Whether the page's text differs from what was recognised.
   const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
 
@@ -629,6 +689,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         try {
           const prepared = await preprocessImage(source, {
             preset: preprocessPreset,
+            straighten: straightenPage,
             adjustments: imageAdjustments,
             // Retrying means the first attempt exhausted memory, so cap harder.
             maxEdge: attempt > 0 ? 1600 : (isMobile() ? 2000 : 2600),
@@ -639,6 +700,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             preset: prepared.preset,
             steps: prepared.steps,
             skewAngle: prepared.skewAngle,
+            straightened: prepared.straightened,
             dataUrl: prepared.dataUrl,
             width: prepared.width,
             height: prepared.height,
@@ -699,7 +761,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         console.error('OCR Error:', error);
         if (attempt === 0) {
           console.log('Retrying with a smaller image...');
-          await terminateWorker();
+          // The engine already replaced the worker that failed. Reading one
+          // page at a time, also free the rest of its memory.
+          if (getWorkerPoolSize() === 1) await terminateWorker();
           continue;
         }
         throw error;
@@ -737,6 +801,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // Read every page in order. Pages are kept as they finish, so stopping
   // halfway through a book still leaves the finished pages usable.
+  // Read every page. On a computer a few pages are read side by side (each
+  // on its own engine worker); on a phone one at a time, to spare memory.
+  // Pages are kept as they finish, so stopping halfway through a book still
+  // leaves the finished pages usable.
   const processAllPages = async () => {
     if (!pages.length || isProcessing) return;
     setIsProcessing(true);
@@ -747,34 +815,82 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     const empty = [];
     const failed = [];
     setBatchSummary(null);
-    try {
-      for (let index = 0; index < total; index++) {
-        setBatch({ current: index + 1, total, index });
-        setProgress(0);
-        setProgressPhase('prepare');
-        // A page restored from history without its image keeps its text.
-        const target = pagesRef.current[index];
-        if (!target?.image && !target?.render) continue;
-        try {
-          const updated = await recognizePage(index, { onProgress: reportProgress });
-          const outcome = pageOutcome(updated?.text);
-          if (outcome === 'empty') empty.push(index + 1);
-          patchPage(index, { outcome });
-        } catch (err) {
-          // One unreadable page must not stop the rest of the book, but it
-          // must not pass for a finished page either.
-          console.error(`Page ${index + 1} failed:`, err);
-          failed.push(index + 1);
-          patchPage(index, { outcome: 'failed' });
-        }
-        // Rendered PDF pages are large; drop the ones off screen once read.
-        // They re-render on demand, and the processed copy stays for export.
-        const current = pagesRef.current[index];
-        if (current?.render && index !== activePage) patchPage(index, { image: null });
+
+    // Each page's progress (0–100, forward only) adds up to one figure.
+    const share = new Array(total).fill(0);
+    const active = new Set();
+    let done = 0;
+    let lastPhase = 'prepare';
+    const publish = () => {
+      setBatch({ total, done, active: [...active].sort((x, y) => x - y), index: Math.min(...active, total) });
+      setProgress((share.reduce((sum, v) => sum + v, 0) / total));
+      setProgressPhase(lastPhase);
+    };
+
+    const readOne = async (index) => {
+      const target = pagesRef.current[index];
+      // A page restored from history without its image keeps its text.
+      if (!target?.image && !target?.render) {
+        share[index] = 100;
+        return;
       }
+      active.add(index);
+      publish();
+      try {
+        const updated = await recognizePage(index, {
+          onProgress: (value, phase) => {
+            share[index] = value;
+            lastPhase = phase;
+            publish();
+          },
+        });
+        const outcome = pageOutcome(updated?.text);
+        if (outcome === 'empty') empty.push(index + 1);
+        patchPage(index, { outcome });
+      } catch (err) {
+        // One unreadable page must not stop the rest of the book, but it
+        // must not pass for a finished page either.
+        console.error(`Page ${index + 1} failed:`, err);
+        failed.push(index + 1);
+        patchPage(index, { outcome: 'failed' });
+      } finally {
+        share[index] = 100;
+        active.delete(index);
+        done += 1;
+        publish();
+      }
+      // Rendered PDF pages are large; drop the ones off screen once read.
+      // They re-render on demand, and the processed copy stays for export.
+      const current = pagesRef.current[index];
+      if (current?.render && index !== activePage) patchPage(index, { image: null });
+    };
+
+    const lanes = parallelPages(total);
+    setProgress(0);
+    setProgressPhase('prepare');
+    try {
+      // One worker first, so the language model is downloaded (and cached)
+      // once; the other workers then start from the cache.
+      if (lanes > 1) {
+        setProgressPhase('load');
+        await warmUpWorker(language, (_value, phase) => setProgressPhase(phase === 'load' ? 'load' : lastPhase));
+      }
+      setWorkerPoolSize(lanes);
+      let next = 0;
+      await Promise.all(Array.from({ length: lanes }, async () => {
+        while (next < total) {
+          const index = next;
+          next += 1;
+          await readOne(index);
+        }
+      }));
+      empty.sort((x, y) => x - y);
+      failed.sort((x, y) => x - y);
       saveToHistory(pagesRef.current);
       setBatchSummary({ total, empty, failed });
     } finally {
+      // Back to one worker: the extra ones hold a lot of memory.
+      setWorkerPoolSize(1);
       setIsProcessing(false);
       setProgress(0);
       setBatch(null);
@@ -1172,6 +1288,38 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </div>
                     </div>
 
+                    {/* Straighten a photographed page */}
+                    <div>
+                      <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <Crop className="w-4 h-4" aria-hidden="true" />
+                        <span className="uyghur-text">{straightenCopy.label.ug}</span>
+                        <span>{straightenCopy.label.en}</span>
+                        <span className="text-xs opacity-60">{straightenCopy.hint.en}</span>
+                      </label>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={straightenCopy.label.en}>
+                        {[true, false].map((value) => (
+                          <button
+                            key={String(value)}
+                            type="button"
+                            onClick={() => setStraightenPage(value)}
+                            aria-pressed={straightenPage === value}
+                            data-straighten={value ? 'on' : 'off'}
+                            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                              straightenPage === value
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-white/20'
+                                : darkMode
+                                  ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
+                                  : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
+                          >
+                            {straightenPage === value && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                            <span className="uyghur-text">{(value ? straightenCopy.on : straightenCopy.off).ug}</span>
+                            <span>{(value ? straightenCopy.on : straightenCopy.off).en}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     {/* Page segmentation mode */}
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
@@ -1252,7 +1400,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   activeIndex={activePage}
                   onSelect={(index) => { setActivePage(index); setShowBoxEditor(false); }}
                   darkMode={darkMode}
-                  processingIndex={batch ? batch.index : (isProcessing ? activePage : null)}
+                  processingIndex={batch ? batch.active : (isProcessing ? activePage : null)}
                 />
   );
   const batchSummaryBox = batchSummary && (batchSummary.empty.length > 0 || batchSummary.failed.length > 0) && (
@@ -1330,6 +1478,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <span className="flex items-center gap-2">
                         <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
                         Enhanced as <strong className="font-semibold">{PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}</strong>
+                        {preprocessInfo.straightened && (
+                          <span data-testid="straightened-note"> · <span className="uyghur-text">{straightenCopy.done.ug}</span> {straightenCopy.done.en}</span>
+                        )}
                         {preprocessInfo.skewAngle !== 0 && (
                           <> · straightened {preprocessInfo.skewAngle.toFixed(1)}°</>
                         )}
@@ -1363,7 +1514,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const processingStatus = (
                   <ProcessingStatus
                     phase={progressPhase}
-                    progress={batch ? ((batch.current - 1 + progress / 100) / batch.total) * 100 : progress}
+                    progress={progress}
                     batch={batch}
                     darkMode={darkMode}
                   />
@@ -1451,8 +1602,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       >
         {image ? (
           <img
-            src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+            src={showPreprocessedPreview && preprocessInfo
+              ? preprocessInfo.dataUrl
+              : (rotatedCompare && rotatedCompare.source === image && rotatedCompare.angle === compareRotation ? rotatedCompare.url : image)}
             alt={`Original page${isMultiPage ? ` ${activePage + 1}` : ''}`}
+            data-rotation={showPreprocessedPreview && preprocessInfo ? 'processed' : (rotatedCompare?.angle ?? 0)}
             onClick={() => setCompareZoom(!compareZoom)}
             className={`block ${compareZoom ? 'w-[200%] max-w-none cursor-zoom-out' : 'w-full cursor-zoom-in'}`}
             style={showPreprocessedPreview && preprocessInfo ? undefined : {
@@ -1871,10 +2025,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       onChange={chooseDocTab}
                       tabs={[
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
-                        ...(imlaCheck.hasResults ? [{
+                        ...(hasFlagged ? [{
                           id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
-                          badge: imlaCheck.activePageIssues.length, badgeTone: 'red',
-                          title: 'The text with the words the spelling check flagged underlined',
+                          badge: imlaCheck.activePageIssues.length + unsure.length,
+                          badgeTone: imlaCheck.activePageIssues.length ? 'red' : 'amber',
+                          title: 'The text with misspelled words and unsure readings marked',
                         }] : []),
                         { id: 'original', icon: ImageIcon, ...docTabs.original },
                         { id: 'compare', icon: Columns2, ...docTabs.compare, title: 'The page image beside the text, to read and fix at once' },
@@ -1990,16 +2145,45 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </div>
                   </div>
 
-                  {imlaCheck.hasResults && docTab === 'flagged' && !showBoxEditor && (
+                  {hasFlagged && docTab === 'flagged' && !showBoxEditor && (
                     <div id="doc-panel-flagged" role="tabpanel" aria-labelledby="doc-tab-flagged">
-                      <p dir="ltr" className={`mb-2 text-xs ${textMutedClass}`} style={{ textAlign: 'right' }}>
-                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click a word to find it in the list
-                      </p>
+                      {/* What the two kinds of marks mean, with their counts. */}
+                      <div className={`mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${textMutedClass}`} data-testid="flagged-legend">
+                        {imlaCheck.hasResults ? (
+                          <span className="flex items-center gap-2">
+                            <span className="w-6 border-b-2 border-dotted border-red-400" aria-hidden="true" />
+                            <span className="tabular-nums font-semibold text-red-400">{imlaCheck.activePageIssues.length}</span>
+                            <span className="uyghur-text">{flaggedLegend.spelling.ug}</span>
+                            <span>{flaggedLegend.spelling.en}</span>
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-2">
+                            <span className="uyghur-text">{flaggedLegend.runCheck.ug}</span>
+                            <span dir="ltr">· {flaggedLegend.runCheck.en}</span>
+                          </span>
+                        )}
+                        {unsure.length > 0 && (
+                          <span className="flex items-center gap-2" title={`Words the engine read with under ${UNSURE_BELOW}% confidence`}>
+                            <span className="w-6 border-b-2 border-dotted border-amber-400" aria-hidden="true" />
+                            <span className="tabular-nums font-semibold text-amber-400">{unsure.length}</span>
+                            <span className="uyghur-text">{flaggedLegend.unsure.ug}</span>
+                            <span>{flaggedLegend.unsure.en}</span>
+                          </span>
+                        )}
+                        {unsure.length > 0 && (
+                          <span className="flex items-center gap-2 opacity-80">
+                            <span className="uyghur-text">{flaggedLegend.unsureHint.ug}</span>
+                            <span dir="ltr">· {flaggedLegend.unsureHint.en}</span>
+                          </span>
+                        )}
+                      </div>
                       <ExtractedTextView
                         text={text}
                         issues={imlaCheck.activePageIssues}
                         focus={imlaCheck.focus}
                         onFocus={(word) => { setToolTab('spelling'); imlaCheck.setFocus({ word, from: 'text' }); }}
+                        unsure={unsure}
+                        onPickUnsure={pickUnsure}
                         darkMode={darkMode}
                         emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
                       />

@@ -43,37 +43,44 @@ const DEFAULT_MODE = 'auto';
 /** Modes that segment a whole page, where skipped lines can happen. */
 const RECOVERY_MODES = new Set(['auto', 'columns', 'block']);
 
-/** @type {{ worker: import('tesseract.js').Worker, language: string } | null} */
-let cached = null;
-
 /**
- * Get a worker for the requested language, reusing the previous one when the
- * language is unchanged.
+ * Workers, kept alive between runs: starting one dominates the cost of a
+ * short recognition (it downloads and initialises the WASM core and the
+ * traineddata), so reusing them is the difference between a snappy tool and
+ * a sluggish one.
  *
- * Worker startup dominates the cost of a short recognition — it downloads and
- * initialises the WASM core and the traineddata — so keeping one alive between
- * runs is the difference between a snappy tool and a sluggish one when the user
- * is iterating on the same image. The previous implementation created and
- * terminated a worker on every single run.
+ * Usually one worker. While a multi-page document is read, the caller can
+ * allow a few (setWorkerPoolSize) so pages are read side by side; each
+ * recognition borrows a free worker for its whole run and gives it back.
  *
- * Progress is reported as `onProgress(percent, phase)`: `phase` is 'load'
- * while the worker starts (and, the first time, downloads the language
- * model), then whatever `holder.phase` says while text is being recognised
- * ('read', or 'recover' while skipped lines are re-read).
+ * Progress is reported as `onProgress(percent, phase)`: 'load' while a worker
+ * starts (and, the first time, downloads the language model), then the
+ * worker's `phase` while text is recognised ('read', or 'recover' while
+ * skipped lines are re-read).
  *
- * @param {string} language
- * @param {(progress: number, phase: string) => void} [onProgress]
+ * @type {Array<{language: string, worker: import('tesseract.js').Worker|null,
+ *   ready: Promise<void>, busy: boolean, onProgress: Function|null, phase: string}>}
  */
-async function getWorker(language, onProgress) {
-  if (cached && cached.language === language) {
-    cached.onProgress = onProgress;
-    cached.phase = 'read';
-    return cached.worker;
-  }
-  await terminateWorker();
+const pool = [];
+/** Callers waiting for a worker to come free. */
+const waiting = [];
+let poolSize = 1;
 
-  const holder = { language, onProgress, phase: 'read' };
-  const worker = await createWorker(language, 1, {
+/** How many workers recognitions may use at once (1–4). */
+export function setWorkerPoolSize(size) {
+  poolSize = Math.max(1, Math.min(4, Math.floor(Number(size) || 1)));
+  // Shrinking: let go of idle workers beyond the new size now.
+  const idle = pool.filter((h) => !h.busy);
+  while (pool.length > poolSize && idle.length) discard(idle.pop());
+}
+
+export function getWorkerPoolSize() {
+  return poolSize;
+}
+
+function createHolder(language) {
+  const holder = { language, worker: null, busy: true, onProgress: null, phase: 'read' };
+  holder.ready = createWorker(language, 1, {
     // Self-hosted asset paths when configured; otherwise tesseract.js's CDN
     // defaults. See assets.js for why this is configurable.
     ...assetPaths(),
@@ -86,26 +93,79 @@ async function getWorker(language, onProgress) {
     errorHandler: (err) => {
       console.error('Tesseract worker error:', err);
     },
-  });
+  }).then((worker) => { holder.worker = worker; });
+  pool.push(holder);
+  return holder;
+}
 
-  holder.worker = worker;
-  cached = holder;
-  return worker;
+/** Remove a worker from the pool and stop it. */
+function discard(holder) {
+  const i = pool.indexOf(holder);
+  if (i >= 0) pool.splice(i, 1);
+  holder.ready.then(() => holder.worker?.terminate()).catch(() => {});
+  // A place came free.
+  waiting.shift()?.();
 }
 
 /**
- * Release the cached worker. Call when the page is being unloaded or when
- * memory needs reclaiming; the next `recognize` transparently starts a new one.
+ * Borrow a worker for `language`: a free one, a new one while the pool has
+ * room, or else the next one to come free.
+ */
+async function acquireWorker(language, onProgress) {
+  // Workers for another language are of no use now; stop the idle ones.
+  for (const holder of pool.filter((h) => h.language !== language && !h.busy)) discard(holder);
+  for (;;) {
+    let holder = pool.find((h) => h.language === language && !h.busy);
+    if (holder) holder.busy = true;
+    else if (pool.length < poolSize) holder = createHolder(language);
+    if (holder) {
+      holder.onProgress = onProgress;
+      holder.phase = 'read';
+      try {
+        await holder.ready;
+      } catch (error) {
+        discard(holder);
+        throw error;
+      }
+      return holder;
+    }
+    await new Promise((resolve) => waiting.push(resolve));
+  }
+}
+
+/**
+ * Make sure one worker for `language` is ready (downloading and caching the
+ * language model the first time), without reading anything. Call it before
+ * starting several reads at once: otherwise each new worker downloads the
+ * model itself on a first run.
+ */
+export async function warmUpWorker(language, onProgress) {
+  const holder = await acquireWorker(language, onProgress);
+  releaseWorker(holder);
+}
+
+function releaseWorker(holder) {
+  holder.busy = false;
+  holder.onProgress = null;
+  if (pool.length > poolSize) discard(holder);
+  else waiting.shift()?.();
+}
+
+/**
+ * Stop every worker. Call when the page is being unloaded or when memory needs
+ * reclaiming; the next `recognize` transparently starts a new one.
  */
 export async function terminateWorker() {
-  if (!cached) return;
-  const { worker } = cached;
-  cached = null;
-  try {
-    await worker.terminate();
-  } catch {
-    // Termination failures are not actionable — the worker is being discarded.
-  }
+  const all = pool.splice(0, pool.length);
+  await Promise.all(all.map(async (holder) => {
+    try {
+      await holder.ready;
+      await holder.worker?.terminate();
+    } catch {
+      // Termination failures are not actionable — the worker is being discarded.
+    }
+  }));
+  while (waiting.length) waiting.shift()();
 }
 
 /**
@@ -134,28 +194,37 @@ export async function recognize(image, {
   recover = true,
 } = {}) {
   const started = Date.now();
-  const worker = await getWorker(language, onProgress);
-
   const segmentation = SEGMENTATION_MODES.find((m) => m.id === mode) ?? SEGMENTATION_MODES[0];
-  await worker.setParameters({ tessedit_pageseg_mode: segmentation.psm });
+  const holder = await acquireWorker(language, onProgress);
+  const { worker } = holder;
+  let data;
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: segmentation.psm });
 
-  let { data } = await worker.recognize(
-    image,
-    {},
-    // `blocks` carries the per-word geometry the correction editor needs; the
-    // other renderers are skipped because generating them is not free.
-    { text: true, blocks: true, hocr: false, tsv: false, pdf },
-  );
+    ({ data } = await worker.recognize(
+      image,
+      {},
+      // `blocks` carries the per-word geometry the correction editor needs; the
+      // other renderers are skipped because generating them is not free.
+      { text: true, blocks: true, hocr: false, tsv: false, pdf },
+    ));
 
-  // The searchable PDF Tesseract rendered above does not include recovered
-  // lines, so recovery is skipped when the caller asked for it.
-  if (recover && !pdf && RECOVERY_MODES.has(segmentation.id)) {
-    if (cached?.worker === worker) cached.phase = 'recover';
-    data = await recoverMissedLines(worker, image, data, {
-      restorePsm: segmentation.psm,
-      pixels: await loadGray(image),
-    });
+    // The searchable PDF Tesseract rendered above does not include recovered
+    // lines, so recovery is skipped when the caller asked for it.
+    if (recover && !pdf && RECOVERY_MODES.has(segmentation.id)) {
+      holder.phase = 'recover';
+      data = await recoverMissedLines(worker, image, data, {
+        restorePsm: segmentation.psm,
+        pixels: await loadGray(image),
+      });
+    }
+  } catch (error) {
+    // A failed run (on a phone, usually the WASM heap) may leave the worker
+    // unusable: replace it, without stopping the others.
+    discard(holder);
+    throw error;
   }
+  releaseWorker(holder);
 
   const normalized = applyReadingOrder(fixUyghurComma(normalize(data), language), {
     mode: segmentation.id,

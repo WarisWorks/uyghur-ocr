@@ -48,7 +48,7 @@ Free, open-source OCR for printed Uyghur in Arabic script. It turns photos, scan
 | Clean | 3.4% | 7.8% | 84% | 71% |
 | Degraded (blur, tilt, JPEG) | 3.3% | 8.4% | 80% | 69% |
 
-Re-reading skipped lines then lowers the character error rate to 2.3% (clean) and 2.7% (degraded). Synthetic single-font pages are easier than real book scans. Treat these numbers as a regression baseline, not a claim about real books. Methods, the full tables and how to benchmark real scans are in [bench/README.md](bench/README.md).
+Re-reading skipped lines then lowers the character error rate to 2.3% (clean) and 2.7% (degraded). Synthetic single-font pages are easier than real book scans. Treat these numbers as a regression baseline, not a claim about real books. Methods and the full tables are in [bench/README.md](bench/README.md). To measure real books, newspapers and phone photos, follow [docs/real-scan-benchmark.md](docs/real-scan-benchmark.md).
 
 ## Run it locally
 
