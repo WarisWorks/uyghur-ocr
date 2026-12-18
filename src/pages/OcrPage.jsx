@@ -6,8 +6,9 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText,
 } from 'lucide-react';
+import { TabBar } from '@/components/ui/tab-bar';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
@@ -242,12 +243,19 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // Imla spelling check. Its state lives here, not in the panel, so the panel
   // keeps its results when it moves into the side-by-side comparison layout.
   const imlaCheck = useImlaSpellCheck({ pages, activePage, onApplyToPage: setPageText });
-  /** Show the Imla results next to the page image once there are any. */
-  const [preferSideBySide, setPreferSideBySide] = useState(true);
-  const compareLayout = hasDocument && imlaCheck.hasResults && preferSideBySide;
-  /** In that layout, what the file side shows: the original file or the extracted text. */
-  const [compareView, setCompareView] = useState('original');
-  const showExtractedText = compareLayout && compareView === 'text';
+  // The workspace's tabs: what the document side shows ('edit', 'flagged',
+  // 'original') and which tool is open ('spelling', 'quick', 'format', 'ai').
+  const [docTab, setDocTab] = useState('edit');
+  const [toolTab, setToolTab] = useState('spelling');
+  /** Open suggestions of the quick (offline) check, for its tab badge. */
+  const [quickCount, setQuickCount] = useState(0);
+  // When a spelling check finds words, show them underlined in the text; when
+  // its results go away, go back to the editable text.
+  const imlaHasResults = imlaCheck.hasResults;
+  useEffect(() => {
+    if (imlaHasResults) setDocTab('flagged');
+    else setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
+  }, [imlaHasResults]);
 
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
@@ -407,6 +415,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   };
 
   const resetDocumentState = () => {
+    setDocTab('edit');
+    setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
     setAiError(null);
@@ -1026,87 +1036,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400 hover:bg-indigo-50'}`;
 
   const processedCount = pages.filter((p) => p.text).length;
+  /** The page has text: show the workspace (text and tools side by side). */
+  const hasResult = Boolean(text) || (isMultiPage && processedCount > 0);
 
-  return (
-    <>
-      {/* Main Content */}
-      <main
-        className={`flex-1 py-8 md:py-10 px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
-      >
-        <div className={`${compareLayout ? 'max-w-7xl' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
-          {/* Section Header */}
-          <div className="text-center mb-8">
-            <h1 className={`text-2xl md:text-3xl font-bold ${textClass}`}>
-              <span lang="ug" className="uyghur-text block">{ocrPageCopy.title.ug}</span>
-              <span lang="en" dir="ltr" className={`block mt-1 text-sm md:text-base font-medium ${textMutedClass}`}>{ocrPageCopy.title.en}</span>
-            </h1>
-            <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
-              <span className="uyghur-text">تىل تاللاڭ ۋە رەسىم يۈكلەڭ</span>
-              <span dir="ltr">Select language and upload images or a PDF</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Ctrl+V to paste</span>
-            </p>
-          </div>
 
-          {/* Language Selector */}
-          <div className="mb-6">
-            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label="Language of the text">
-              <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-              {languages.map((lang) => {
-                const active = language === lang.code;
-                return (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => setLanguage(lang.code)}
-                    aria-pressed={active}
-                    title={lang.nameEn}
-                    className={`relative min-h-11 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-1.5 transition-[color,transform] duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 ${darkMode ? 'focus-visible:ring-offset-black' : 'focus-visible:ring-offset-white'} ${
-                      active
-                        ? 'text-white'
-                        : darkMode
-                          ? 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-200 border border-white/10'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
-                    }`}
-                  >
-                    {/* The chosen language's pill glides to the new choice. */}
-                    {active && (
-                      <motion.span
-                        layoutId="language-pill"
-                        className="absolute inset-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20"
-                        transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
-                    <span className="relative uyghur-text">{lang.name}</span>
-                    <span className={`relative text-[11px] ${active ? 'text-white/80' : 'opacity-60'}`}>{lang.nameEn}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Upload Area. After an Imla spelling check it shares a row with
-              the check's results, so the page image and the misspelled words
-              can be compared side by side (stacked again on narrow screens).
-              The wrapper is always there, so switching layout never remounts
-              the upload card. */}
-          <div
-            className={compareLayout ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start mb-6' : ''}
-            data-testid="compare-layout"
-            data-layout={compareLayout ? 'side-by-side' : 'stacked'}
-          >
-          <div
-            ref={dropZoneRef}
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            className={`rounded-3xl p-6 border backdrop-blur-xl transition-all duration-300 ${compareLayout ? 'min-w-0' : 'mb-6'} ${cardClass} ${
-              isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.02]' : ''
-            }`}
-          >
-            {!hasDocument ? (
+  // ── Pieces of the page, arranged below in two layouts: the full source
+  //    card until the page has text, then the workspace (source bar,
+  //    toolbar, document and tools side by side).
+  const uploadArea = (
               <div className={`border-2 border-dashed rounded-2xl transition-colors duration-300 ${
                 isDragging
                   ? 'border-indigo-500 bg-indigo-500/5'
@@ -1148,10 +1085,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </p>
                 )}
               </div>
-            ) : (
-              <div className="space-y-4">
-                {/* Image Tools */}
-                <div className="flex items-center justify-between">
+  );
+  const imageToolsButton = (
                   <button
                     type="button"
                     onClick={() => setShowImageTools(!showImageTools)}
@@ -1165,6 +1100,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     <Contrast className="w-4 h-4" />
                     <span>Image Tools</span>
                   </button>
+  );
+  const removeButton = (
                   <button
                     type="button"
                     onClick={clearAll}
@@ -1175,10 +1112,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   >
                     <X className="w-5 h-5" />
                   </button>
-                </div>
-
-                {/* Image Adjustment Tools */}
-                {showImageTools && (
+  );
+  const imageToolsPanel = showImageTools && (
                   <div className={`p-4 rounded-xl space-y-5 ${darkMode ? 'bg-black/30' : 'bg-slate-100'}`}>
 
                     {/* Enhancement preset */}
@@ -1285,9 +1220,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </div>
                     </div>
                   </div>
-                )}
-
-                {/* Page strip, for a PDF or several images */}
+                );
+  const pageStrip = (
                 <PageStrip
                   pages={pages}
                   activeIndex={activePage}
@@ -1295,9 +1229,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   darkMode={darkMode}
                   processingIndex={batch ? batch.index : (isProcessing ? activePage : null)}
                 />
-
-                {/* After reading every page: say plainly which gave no text. */}
-                {batchSummary && (batchSummary.empty.length > 0 || batchSummary.failed.length > 0) && (
+  );
+  const batchSummaryBox = batchSummary && (batchSummary.empty.length > 0 || batchSummary.failed.length > 0) && (
                   <div
                     role="alert"
                     data-testid="batch-summary"
@@ -1329,66 +1262,14 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <X className="w-4 h-4" />
                     </button>
                   </div>
-                )}
-
-                {/* In the side-by-side layout, switch this side between the
-                    original file and the extracted text, to check the flagged
-                    words against either. */}
-                {compareLayout && (
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div
-                      className={`flex items-center gap-0.5 rounded-xl p-1 ${darkMode ? 'bg-black/40 border border-white/10' : 'bg-slate-100 border border-slate-200'}`}
-                      role="tablist"
-                      aria-label="Compare the spelling results with"
-                    >
-                      {[
-                        { id: 'original', icon: <ImageIcon className="w-4 h-4" />, ug: 'ئەسلى ھۆججەت', en: 'Original file' },
-                        { id: 'text', icon: <FileText className="w-4 h-4" />, ug: 'ئېلىنغان تېكىست', en: 'Extracted text' },
-                      ].map(({ id, icon, ug, en }) => (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          aria-selected={compareView === id}
-                          onClick={() => setCompareView(id)}
-                          className={`px-3 py-1.5 rounded-lg text-sm flex items-center gap-2 transition-colors ${
-                            compareView === id
-                              ? 'bg-indigo-600 text-white shadow'
-                              : darkMode ? 'text-gray-300 hover:bg-white/10' : 'text-slate-600 hover:bg-white'
-                          }`}
-                        >
-                          {icon}
-                          <span className="uyghur-text">{ug}</span>
-                          <span className="text-xs opacity-75">{en}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {showExtractedText && imlaCheck.activePageIssues.length > 0 && (
-                      <span dir="ltr" className={`text-xs ${textMutedClass}`}>
-                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click one to find it in the list
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {showExtractedText ? (
-                  <ExtractedTextView
-                    text={text}
-                    issues={imlaCheck.activePageIssues}
-                    focus={imlaCheck.focus}
-                    onFocus={(word) => imlaCheck.setFocus({ word, from: 'text' })}
-                    darkMode={darkMode}
-                    emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
-                  />
-                ) : (
-                  <>
-                {/* Image Preview */}
+                );
+  const imagePreview = (
                 <div className="relative overflow-hidden rounded-2xl">
                   {image ? (
                     <img
                       src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
                       alt="Uploaded"
-                      className={`w-full ${compareLayout ? 'max-h-[75vh]' : 'max-h-[350px]'} object-contain rounded-xl`}
+                      className={`w-full ${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} object-contain rounded-xl`}
                       style={showPreprocessedPreview && preprocessInfo ? undefined : {
                         filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
                         transform: `rotate(${imageAdjustments.rotation}deg)`
@@ -1417,12 +1298,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </span>
                   )}
                 </div>
-                  </>
-                )}
-
-                {/* What preprocessing did — shown after a run so the result is
-                    explainable rather than magic. */}
-                {preprocessInfo && (
+  );
+  const preprocessBox = preprocessInfo && (
                   <div className={`rounded-xl px-4 py-3 text-xs ${darkMode ? 'bg-black/30 text-gray-400' : 'bg-slate-100 text-slate-600'}`}>
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <span className="flex items-center gap-2">
@@ -1457,18 +1334,16 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </ul>
                     </details>
                   </div>
-                )}
-
-                {/* While reading: the status pill (orb, step, one steady
-                    percentage). Otherwise the Extract text button(s). */}
-                {isProcessing ? (
+                );
+  const processingStatus = (
                   <ProcessingStatus
                     phase={progressPhase}
                     progress={batch ? ((batch.current - 1 + progress / 100) / batch.total) * 100 : progress}
                     batch={batch}
                     darkMode={darkMode}
                   />
-                ) : (
+  );
+  const processButtons = (
                 <div className="flex justify-center gap-3 flex-wrap">
                   <button
                     onClick={() => (isMultiPage ? processAllPages() : processImage())}
@@ -1507,161 +1382,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </button>
                   )}
                 </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {compareLayout && (
-            <div className="min-w-0 lg:sticky lg:top-4">
-              <ImlaSpellPanel
-                check={imlaCheck}
-                pages={pages}
-                activePage={activePage}
-                darkMode={darkMode}
-                disabled={isProcessing}
-                onGoToPage={setActivePage}
-                sideBySide
-                onToggleLayout={() => setPreferSideBySide(false)}
-              />
-            </div>
-          )}
-          </div>
-
-          {/* Result Area */}
-          {(text || (isMultiPage && processedCount > 0)) && (
-            <div className={`rounded-3xl p-6 border backdrop-blur-xl ${cardClass}`}>
-              {/* Result Header */}
-              <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                    darkMode ? 'bg-green-500/20 border border-green-500/30' : 'bg-green-100 border border-green-200'
-                  }`}>
-                    <FileText className="w-5 h-5 text-green-500" />
-                  </div>
-                  <div>
-                    <h2 className={`font-semibold flex items-center gap-2 ${textClass}`}>
-                      <span className="uyghur-text">نەتىجە</span>
-                      {isMultiPage && (
-                        <span className={`flex items-center gap-1 text-xs font-normal ${textMutedClass}`} dir="ltr">
-                          <button
-                            onClick={() => setActivePage((i) => Math.max(0, i - 1))}
-                            disabled={activePage === 0}
-                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
-                            title="Previous page ([)"
-                          >
-                            <ChevronLeft className="w-3.5 h-3.5" />
-                          </button>
-                          <span>{activePage + 1} / {pages.length}</span>
-                          <button
-                            onClick={() => setActivePage((i) => Math.min(pages.length - 1, i + 1))}
-                            disabled={activePage === pages.length - 1}
-                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
-                            title="Next page (])"
-                          >
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          </button>
-                        </span>
-                      )}
-                    </h2>
-                    <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
-                      <span>{wordCount} words</span>
-                      <span>•</span>
-                      <span>{charCount} chars</span>
-                      {confidence !== null && confidence !== undefined && (
-                        <>
-                          <span>•</span>
-                          <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
-                            {confidence}% confidence
-                          </span>
-                        </>
-                      )}
-                      {aiResult && (
-                        <>
-                          <span>•</span>
-                          <span className="text-indigo-400 flex items-center gap-1">
-                            <Sparkle className="w-3 h-3" />
-                            {aiResult.sourceLabel}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={speakText}
-                    className={`p-2.5 rounded-xl transition-all ${
-                      isSpeaking
-                        ? 'bg-indigo-500 text-white'
-                        : iconButtonClass
-                    }`}
-                    title="Text-to-Speech"
-                  >
-                    {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-                  {/* Word editor. Offered only when the result carries geometry —
-                      an AI transcription has no per-word boxes. */}
-                  {ocrResult?.lines?.length > 0 && preprocessInfo && (
-                    <button
-                      onClick={() => setShowBoxEditor(!showBoxEditor)}
-                      className={`p-2.5 rounded-xl transition-all ${
-                        showBoxEditor
-                          ? 'bg-indigo-500 text-white'
-                          : iconButtonClass
-                      }`}
-                      title="Edit words on the image"
-                    >
-                      <ScanText className="w-4 h-4" />
-                    </button>
-                  )}
-                  <ScriptSwitch current={currentScript} onChange={convertAllPages} darkMode={darkMode} />
-                  <button
-                    onClick={copyToClipboard}
-                    className={`px-4 py-2 rounded-xl flex items-center gap-2 transition-all ${
-                      copied
-                        ? 'bg-green-500/20 text-green-400'
-                        : iconButtonClass
-                    }`}
-                  >
-                    {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span className="text-sm">{copied ? 'Copied!' : formatted ? 'Copy original' : 'Copy'}</span>
-                  </button>
-                  <ExportMenu
-                    darkMode={darkMode}
-                    pageCount={pages.length}
-                    onText={downloadText}
-                    onDocx={downloadDocx}
-                    onMarkdown={downloadMarkdown}
-                    onPdf={downloadSearchablePdf}
-                    onGroundTruth={downloadGroundTruth}
-                    canGroundTruth={groundTruthAvailable}
-                    onFormattedText={formatted ? downloadFormattedText : null}
-                    formattedLabel={formatted ? READING_MODE_NAMES[readingMode] : null}
-                  />
-                  <button
-                    onClick={shareToWhatsApp}
-                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
-                    title="Share to WhatsApp"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={shareToTelegram}
-                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
-                    title="Share to Telegram"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Word editor, when open. Keyed on the result so a fresh
-                  recognition remounts it with a clean document rather than
-                  mirroring the prop into state. */}
-              {showBoxEditor && ocrResult && preprocessInfo && (
+  );
+  const boxEditor = showBoxEditor && ocrResult && preprocessInfo && (
                 <div className="mb-4">
                   <BoxEditor
                     key={`${page.id}-${ocrResult.durationMs}-${ocrResult.lines?.length ?? 0}`}
@@ -1672,45 +1394,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onClose={() => setShowBoxEditor(false)}
                   />
                 </div>
-              )}
-
-              {/* Local text checks first: they are free, instant and private,
-                  and often remove the reason to escalate at all. */}
-              <CorrectionPanel
-                text={text}
-                darkMode={darkMode}
-                onApply={(value) => setText(value, 'check')}
-              />
-
-              {/* Spelling check against Imla's full dictionary. On a button
-                  press only, because it sends the words to imla.idirak.com. */}
-              {!compareLayout && pages.some((p) => (p.text ?? '').trim()) && (
-                <ImlaSpellPanel
-                  check={imlaCheck}
-                  pages={pages}
-                  activePage={activePage}
-                  darkMode={darkMode}
-                  disabled={isProcessing}
-                  onGoToPage={setActivePage}
-                  onToggleLayout={imlaCheck.hasResults ? () => setPreferSideBySide(true) : undefined}
-                />
-              )}
-
-              {/* Format for reading: a separate reading copy of this page. */}
-              {text.trim() && (
-                <ReadingFormatControl
-                  mode={readingMode}
-                  onChange={setReadingMode}
-                  darkMode={darkMode}
-                  pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
-                  onHelp={() => openGuide('reading')}
-                />
-              )}
-
-              {/* AI fallback. Offered only where the server reports a provider is
-                  configured, and never triggered automatically. */}
-              {aiAvailability?.available && (
-                <div className={`mb-4 rounded-xl px-4 py-3 ${
+              );
+  const aiPanel = aiAvailability?.available && (
+                <div className={`rounded-xl px-4 py-3 ${
                   shouldSuggestFallback(ocrResult)
                     ? darkMode ? 'bg-amber-500/10 border border-amber-500/30' : 'bg-amber-50 border border-amber-200'
                     : darkMode ? 'bg-black/30' : 'bg-slate-100'
@@ -1776,10 +1462,388 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </p>
                   )}
                 </div>
-              )}
+              );
 
-              {/* Text Area — or, while a reading format is chosen, its preview. */}
-              {formatted && (
+  return (
+    <>
+      {/* Main Content */}
+      <main
+        className={`flex-1 ${hasResult ? 'py-5 md:py-6' : 'py-8 md:py-10'} px-4 relative ${darkMode ? 'bg-black' : 'bg-slate-50'}`}
+      >
+        <div className={`${hasResult ? 'max-w-[1600px]' : 'max-w-4xl'} mx-auto transition-[max-width] duration-300`}>
+          {/* Section Header */}
+          <div className={`text-center ${hasResult ? 'mb-4' : 'mb-8'}`}>
+            {/* Once the page has text, a one-line heading, so the work
+                comes up the screen. */}
+            <h1 className={`font-bold ${textClass} ${hasResult ? 'text-lg md:text-xl flex items-baseline justify-center gap-x-3 flex-wrap' : 'text-2xl md:text-3xl'}`}>
+              <span lang="ug" className="uyghur-text block">{ocrPageCopy.title.ug}</span>
+              <span lang="en" dir="ltr" className={`block font-medium ${textMutedClass} ${hasResult ? 'text-sm' : 'mt-1 text-sm md:text-base'}`}>{ocrPageCopy.title.en}</span>
+            </h1>
+            {!hasResult && (
+              <p className={`mt-4 ${textMutedClass} flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 flex-wrap`}>
+                <span className="uyghur-text">تىل تاللاڭ ۋە رەسىم يۈكلەڭ</span>
+                <span dir="ltr">Select language and upload images or a PDF</span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Ctrl+V to paste</span>
+              </p>
+            )}
+          </div>
+
+          {/* Language Selector */}
+          <div className={hasResult ? 'mb-4' : 'mb-6'}>
+            <div className="flex items-center gap-2 flex-wrap justify-center" role="group" aria-label="Language of the text">
+              <Languages className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+              {languages.map((lang) => {
+                const active = language === lang.code;
+                return (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    onClick={() => setLanguage(lang.code)}
+                    aria-pressed={active}
+                    title={lang.nameEn}
+                    className={`relative min-h-11 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-1.5 transition-[color,transform] duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 ${darkMode ? 'focus-visible:ring-offset-black' : 'focus-visible:ring-offset-white'} ${
+                      active
+                        ? 'text-white'
+                        : darkMode
+                          ? 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-200 border border-white/10'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                    }`}
+                  >
+                    {/* The chosen language's pill glides to the new choice. */}
+                    {active && (
+                      <motion.span
+                        layoutId="language-pill"
+                        className="absolute inset-0 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 shadow-lg shadow-indigo-500/30 ring-1 ring-white/20"
+                        transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {active && <Check className="relative w-3.5 h-3.5" aria-hidden="true" />}
+                    <span className="relative uyghur-text">{lang.name}</span>
+                    <span className={`relative text-[11px] ${active ? 'text-white/80' : 'opacity-60'}`}>{lang.nameEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ① Source: the file being read. A full card (preview and the
+              Extract text button) until the page has text; then a compact
+              bar, so the text and the tools to fix it come first. */}
+          <div
+            ref={dropZoneRef}
+            onDragEnter={handleDragEnter}
+            onDragLeave={handleDragLeave}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            data-testid="source-card"
+            data-compact={hasResult ? 'true' : 'false'}
+            className={`rounded-3xl border backdrop-blur-xl transition-all duration-300 mb-6 ${hasResult ? 'p-3 md:p-4' : 'p-6'} ${cardClass} ${
+              isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.01]' : ''
+            }`}
+          >
+            {!hasDocument ? uploadArea : hasResult ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setDocTab('original')}
+                    className={`w-14 h-14 shrink-0 rounded-xl overflow-hidden border flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-100'}`}
+                    title="Show the original page"
+                    aria-label="Show the original page"
+                  >
+                    {(page?.thumb || image)
+                      ? <img src={page?.thumb || image} alt="" className="w-full h-full object-cover" />
+                      : <FileText className={`w-5 h-5 ${textMutedClass}`} aria-hidden="true" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-sm font-medium truncate ${textClass}`} dir="auto">{documentName || 'image'}</p>
+                    <p className={`text-xs ${textMutedClass}`} dir="ltr" style={{ textAlign: 'right' }}>
+                      {isMultiPage ? `${processedCount} of ${pages.length} pages read` : 'Page read'}
+                      {preprocessInfo && ` · ${PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {imageToolsButton}
+                    {!isProcessing && (
+                      <div className="flex items-center gap-2" data-testid="rescan">
+                        <button
+                          type="button"
+                          onClick={() => (isMultiPage ? processAllPages() : processImage())}
+                          disabled={!isMultiPage && !image}
+                          className={`min-h-10 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 border transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/15 bg-white/5 hover:bg-white/10 text-gray-100' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'}`}
+                          title={isMultiPage ? 'Read every page again' : 'Read the page again (Ctrl+Enter), e.g. after changing the language or Image Tools'}
+                        >
+                          <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                          <span className="uyghur-text">{isMultiPage ? 'بارلىق بەتلەر' : 'قايتا ئوقۇش'}</span>
+                          <span className="text-xs opacity-70">{isMultiPage ? `All ${pages.length} pages` : 'Read again'}</span>
+                        </button>
+                        {isMultiPage && (
+                          <button
+                            type="button"
+                            onClick={processImage}
+                            disabled={!image}
+                            className={`min-h-10 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 border transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${darkMode ? 'border-white/15 bg-white/5 hover:bg-white/10 text-gray-100' : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'}`}
+                            title="Read only the page on screen (Ctrl+Enter)"
+                          >
+                            <ScanText className="w-4 h-4" aria-hidden="true" />
+                            <span className="uyghur-text">بۇ بەت</span>
+                            <span className="text-xs opacity-70">Page {activePage + 1}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {removeButton}
+                  </div>
+                </div>
+                {imageToolsPanel}
+                {pageStrip}
+                {batchSummaryBox}
+                {isProcessing && processingStatus}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  {imageToolsButton}
+                  {removeButton}
+                </div>
+                {imageToolsPanel}
+                {pageStrip}
+                {batchSummaryBox}
+                {imagePreview}
+                {preprocessBox}
+                {/* While reading: the status pill (orb, step, one steady
+                    percentage). Otherwise the Extract text button(s). */}
+                {isProcessing ? processingStatus : processButtons}
+              </div>
+            )}
+          </div>
+
+          {/* The workspace, once the page has text. */}
+          {hasResult && (
+            <section aria-label="Result" data-testid="workspace">
+              {/* Toolbar: what the result is, and the last step (copy, export,
+                  share) always in reach. Stays at the top on wide screens. */}
+              <div
+                data-testid="result-toolbar"
+                className={`mb-4 lg:sticky lg:top-[73px] z-30 rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 flex-wrap backdrop-blur-xl ${
+                  darkMode ? 'bg-neutral-950/85 border-white/10' : 'bg-white/90 border-slate-200 shadow-sm'
+                }`}
+              >
+<div className="flex items-center gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                    darkMode ? 'bg-green-500/20 border border-green-500/30' : 'bg-green-100 border border-green-200'
+                  }`}>
+                    <FileText className="w-5 h-5 text-green-500" />
+                  </div>
+                  <div>
+                    <h2 className={`font-semibold flex items-center gap-2 ${textClass}`}>
+                      <span className="uyghur-text">نەتىجە</span>
+                      {isMultiPage && (
+                        <span className={`flex items-center gap-1 text-xs font-normal ${textMutedClass}`} dir="ltr">
+                          <button
+                            onClick={() => setActivePage((i) => Math.max(0, i - 1))}
+                            disabled={activePage === 0}
+                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
+                            title="Previous page ([)"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <span>{activePage + 1} / {pages.length}</span>
+                          <button
+                            onClick={() => setActivePage((i) => Math.min(pages.length - 1, i + 1))}
+                            disabled={activePage === pages.length - 1}
+                            className="p-0.5 rounded disabled:opacity-30 hover:text-indigo-400"
+                            title="Next page (])"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      )}
+                    </h2>
+                    <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
+                      <span>{wordCount} words</span>
+                      <span>•</span>
+                      <span>{charCount} chars</span>
+                      {confidence !== null && confidence !== undefined && (
+                        <>
+                          <span>•</span>
+                          <span className={confidence > 80 ? 'text-green-500' : confidence > 60 ? 'text-yellow-500' : 'text-red-500'}>
+                            {confidence}% confidence
+                          </span>
+                        </>
+                      )}
+                      {aiResult && (
+                        <>
+                          <span>•</span>
+                          <span className="text-indigo-400 flex items-center gap-1">
+                            <Sparkle className="w-3 h-3" />
+                            {aiResult.sourceLabel}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => stepEdit(-1)}
+                    disabled={!canUndo(pageHistory)}
+                    className={`p-2.5 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed ${iconButtonClass}`}
+                    title={`${EDIT_LABELS_UG.undo} · Undo the last change (Ctrl+Z outside the text box)`}
+                    aria-label="Undo"
+                  >
+                    <Undo className="w-4 h-4 rtl:-scale-x-100" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepEdit(1)}
+                    disabled={!canRedo(pageHistory)}
+                    className={`p-2.5 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed ${iconButtonClass}`}
+                    title={`${EDIT_LABELS_UG.redo} · Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)`}
+                    aria-label="Redo"
+                  >
+                    <Redo className="w-4 h-4 rtl:-scale-x-100" />
+                  </button>
+                  <span className={`hidden sm:block w-px h-6 ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`} aria-hidden="true" />
+<button
+                    onClick={speakText}
+                    className={`p-2.5 rounded-xl transition-all ${
+                      isSpeaking
+                        ? 'bg-indigo-500 text-white'
+                        : iconButtonClass
+                    }`}
+                    title="Text-to-Speech"
+                  >
+                    {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+<ScriptSwitch current={currentScript} onChange={convertAllPages} darkMode={darkMode} />
+<button
+                    onClick={copyToClipboard}
+                    className={`px-4 py-2 rounded-xl flex items-center gap-2 transition-all ${
+                      copied
+                        ? 'bg-green-500/20 text-green-400'
+                        : iconButtonClass
+                    }`}
+                  >
+                    {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span className="text-sm">{copied ? 'Copied!' : formatted ? 'Copy original' : 'Copy'}</span>
+                  </button>
+<ExportMenu
+                    darkMode={darkMode}
+                    pageCount={pages.length}
+                    onText={downloadText}
+                    onDocx={downloadDocx}
+                    onMarkdown={downloadMarkdown}
+                    onPdf={downloadSearchablePdf}
+                    onGroundTruth={downloadGroundTruth}
+                    canGroundTruth={groundTruthAvailable}
+                    onFormattedText={formatted ? downloadFormattedText : null}
+                    formattedLabel={formatted ? READING_MODE_NAMES[readingMode] : null}
+                  />
+<button
+                    onClick={shareToWhatsApp}
+                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
+                    title="Share to WhatsApp"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={shareToTelegram}
+                    className={`p-2.5 rounded-xl transition-all ${iconButtonClass}`}
+                    title="Share to Telegram"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* ② Document: read and edit the text, see the flagged words,
+                    or compare with the page image. Comes first (on the right
+                    in a right-to-left page, on top on a phone). */}
+                <div
+                  data-testid="document-pane"
+                  className={`lg:col-span-7 min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 ${cardClass}`}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
+                    <TabBar
+                      idPrefix="doc"
+                      label="Show the text or the page"
+                      darkMode={darkMode}
+                      value={showBoxEditor ? 'edit' : docTab}
+                      onChange={(id) => { setShowBoxEditor(false); setDocTab(id); }}
+                      tabs={[
+                        { id: 'edit', icon: PencilLine, ug: formatted ? 'ئوقۇش نۇسخىسى' : 'تېكىست', en: formatted ? 'Reading copy' : 'Text' },
+                        ...(imlaCheck.hasResults ? [{
+                          id: 'flagged', icon: SpellCheck, ug: 'خاتا سۆزلەر', en: 'Flagged',
+                          badge: imlaCheck.activePageIssues.length, badgeTone: 'red',
+                          title: 'The text with the words the spelling check flagged underlined',
+                        }] : []),
+                        { id: 'original', icon: ImageIcon, ug: 'ئەسلى بەت', en: 'Original' },
+                      ]}
+                    />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {isEdited && (
+                        <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
+                          <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
+                        </span>
+                      )}
+                      {ocrResult?.lines?.length > 0 && preprocessInfo && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBoxEditor(!showBoxEditor)}
+                        aria-pressed={showBoxEditor}
+                        className={showBoxEditor
+                          ? `${editButtonBase} border-indigo-500 bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25`
+                          : editButtonClass}
+                        title="Fix words one by one on the page image"
+                      >
+                        <ScanText className="w-4 h-4" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.onImage}</span>
+                        <span className="text-xs opacity-70">Fix on image</span>
+                      </button>
+                    )}
+                      {isEdited && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
+                            setText(ocrResult.text, 'restore');
+                          }
+                        }}
+                        className={editButtonClass}
+                        title="Restore the text as it was recognised"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                        <span className="uyghur-text">{EDIT_LABELS_UG.restore}</span>
+                        <span className="text-xs opacity-70">Restore</span>
+                      </button>
+                    )}
+                      <button
+                        type="button"
+                        onClick={() => openGuide('edit')}
+                        className={`p-2.5 rounded-xl transition-all ${darkMode ? 'text-indigo-300 hover:bg-white/10' : 'text-indigo-600 hover:bg-indigo-50'}`}
+                        title="قانداق ئىشلىتىمەن؟ · How do I edit?"
+                        aria-label="How do I edit the text?"
+                      >
+                        <CircleHelp className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Word editor, when open, in place of the tabs' content.
+                      Keyed on the result so a fresh recognition remounts it. */}
+                  {boxEditor}
+
+                  <div
+                    id="doc-panel-edit"
+                    role="tabpanel"
+                    aria-labelledby="doc-tab-edit"
+                    hidden={showBoxEditor || docTab !== 'edit'}
+                  >
+                    {formatted && (
                 <ReadingPreview
                   key={`${page.id}-${readingMode}`}
                   result={formatted}
@@ -1800,98 +1864,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   overrideCount={Object.keys(readingOverrides).length}
                 />
               )}
-              <div hidden={Boolean(formatted)}>
-                {/* Edit bar: says plainly that the result is editable, and puts
-                    every way to edit it in one place, as full-size buttons. */}
-                <div className={`mb-3 rounded-2xl border p-4 ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
-                  <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
-                    <label htmlFor="result-text" className={`flex items-center gap-2.5 cursor-text ${textClass}`}>
-                      <span className="w-9 h-9 rounded-xl bg-indigo-500/15 flex items-center justify-center shrink-0">
-                        <PencilLine className="w-5 h-5 text-indigo-400" />
-                      </span>
-                      <span className="flex flex-col leading-tight">
-                        <span className="uyghur-text text-base font-semibold">{EDIT_LABELS_UG.edit}</span>
-                        <span className={`text-xs ${textMutedClass}`}>
-                          <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span> · Edit
-                        </span>
-                      </span>
-                      {isEdited && (
-                        <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
-                          <span className="uyghur-text">{EDIT_LABELS_UG.edited}</span> · edited
-                        </span>
-                      )}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => openGuide('edit')}
-                      className={`px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 transition-all ${
-                        darkMode ? 'text-indigo-300 hover:bg-white/10' : 'text-indigo-600 hover:bg-indigo-50'
-                      }`}
-                    >
-                      <CircleHelp className="w-4 h-4" />
-                      <span className="uyghur-text">قانداق ئىشلىتىمەن؟</span>
-                      <span className="text-xs opacity-75" dir="ltr">How?</span>
-                    </button>
-                  </div>
-                  <div className="flex items-stretch gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => stepEdit(-1)}
-                      disabled={!canUndo(pageHistory)}
-                      className={`${editButtonClass} disabled:opacity-40 disabled:cursor-not-allowed`}
-                      title="Undo the last change (Ctrl+Z outside the text box)"
-                      aria-label="Undo"
-                    >
-                      <Undo className="w-4 h-4 rtl:-scale-x-100" />
-                      <span className="uyghur-text">{EDIT_LABELS_UG.undo}</span>
-                      <span className="text-xs opacity-70">Undo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepEdit(1)}
-                      disabled={!canRedo(pageHistory)}
-                      className={`${editButtonClass} disabled:opacity-40 disabled:cursor-not-allowed`}
-                      title="Redo (Ctrl+Shift+Z or Ctrl+Y outside the text box)"
-                      aria-label="Redo"
-                    >
-                      <Redo className="w-4 h-4 rtl:-scale-x-100" />
-                      <span className="uyghur-text">{EDIT_LABELS_UG.redo}</span>
-                      <span className="text-xs opacity-70">Redo</span>
-                    </button>
-                    {ocrResult?.lines?.length > 0 && preprocessInfo && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBoxEditor(!showBoxEditor)}
-                        aria-pressed={showBoxEditor}
-                        className={showBoxEditor
-                          ? `${editButtonBase} border-indigo-500 bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25`
-                          : editButtonClass}
-                        title="Fix words one by one on the page image"
-                      >
-                        <ScanText className="w-4 h-4" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.onImage}</span>
-                        <span className="text-xs opacity-70">Fix on image</span>
-                      </button>
-                    )}
-                    {isEdited && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm('Discard your edits on this page and restore the recognised text?')) {
-                            setText(ocrResult.text, 'restore');
-                          }
-                        }}
-                        className={editButtonClass}
-                        title="Restore the text as it was recognised"
-                      >
-                        <Undo2 className="w-4 h-4" />
-                        <span className="uyghur-text">{EDIT_LABELS_UG.restore}</span>
-                        <span className="text-xs opacity-70">Restore</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
+                    <div hidden={Boolean(formatted)}>
+                      <label htmlFor="result-text" className="sr-only">{EDIT_LABELS_UG.edit} · Extracted text, editable</label>
+<div className={`rounded-xl p-4 border transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/30 ${
                   darkMode ? 'bg-black/40 border-white/15 hover:border-white/30' : 'bg-white border-slate-300 hover:border-slate-400'
                 }`}>
                   <textarea
@@ -1900,13 +1875,119 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     value={text}
                     onChange={(e) => setText(e.target.value, 'typing')}
                     placeholder={isMultiPage && !text ? `Page ${activePage + 1} has not been read yet.` : undefined}
-                    className={`w-full h-72 min-h-40 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
+                    className={`w-full h-[55vh] min-h-72 bg-transparent uyghur-text leading-relaxed text-lg resize-y focus:outline-none cursor-text ${textClass}`}
                     dir="auto"
                     spellCheck={false}
                   />
                 </div>
+                      <p className={`mt-2 text-xs flex flex-wrap gap-x-2 ${textMutedClass}`}>
+                        <span className="uyghur-text">{EDIT_LABELS_UG.hint}</span>
+                        <span dir="ltr">Click the text to edit it directly</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {imlaCheck.hasResults && docTab === 'flagged' && !showBoxEditor && (
+                    <div id="doc-panel-flagged" role="tabpanel" aria-labelledby="doc-tab-flagged">
+                      <p dir="ltr" className={`mb-2 text-xs ${textMutedClass}`} style={{ textAlign: 'right' }}>
+                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click a word to find it in the list
+                      </p>
+                      <ExtractedTextView
+                        text={text}
+                        issues={imlaCheck.activePageIssues}
+                        focus={imlaCheck.focus}
+                        onFocus={(word) => { setToolTab('spelling'); imlaCheck.setFocus({ word, from: 'text' }); }}
+                        darkMode={darkMode}
+                        emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
+                      />
+                    </div>
+                  )}
+
+                  <div
+                    id="doc-panel-original"
+                    role="tabpanel"
+                    aria-labelledby="doc-tab-original"
+                    hidden={showBoxEditor || docTab !== 'original'}
+                    className="space-y-3"
+                  >
+                    {imagePreview}
+                    {preprocessBox}
+                  </div>
+                </div>
+
+                {/* ③ Tools, in the order of the work: spelling first, then the
+                    quick offline check, reading format, and AI. */}
+                <div
+                  data-testid="tools-pane"
+                  className={`lg:col-span-5 min-w-0 lg:sticky lg:top-[9.75rem] rounded-3xl border backdrop-blur-xl p-3 md:p-4 flex flex-col lg:max-h-[calc(100vh-11rem)] ${cardClass}`}
+                >
+                  <TabBar
+                    idPrefix="tools"
+                    label="Tools for the text"
+                    darkMode={darkMode}
+                    value={toolTab}
+                    onChange={setToolTab}
+                    className="mb-3"
+                    tabs={[
+                      {
+                        id: 'spelling', icon: SpellCheck, ug: 'ئىملا', en: 'Spelling',
+                        badge: imlaCheck.hasResults ? (imlaCheck.summary?.list?.length ?? null) : null,
+                        badgeTone: imlaCheck.summary?.list?.length ? 'red' : 'green',
+                        title: 'Check spelling with Imla (441,000-word dictionary, online)',
+                      },
+                      {
+                        id: 'quick', icon: Zap, ug: 'تېز تەكشۈرۈش', en: 'Quick check',
+                        badge: quickCount || null,
+                        title: 'Instant check on this device, offline: likely recognition errors and clean-ups',
+                      },
+                      { id: 'format', icon: BookOpenText, ug: 'فورمات', en: 'Format', badge: readingMode !== 'original' ? '✓' : null },
+                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ug: 'AI', en: 'AI', title: 'A second reading by an AI model' }] : []),
+                    ]}
+                  />
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                    <div id="tools-panel-spelling" role="tabpanel" aria-labelledby="tools-tab-spelling" hidden={toolTab !== 'spelling'}>
+                      <ImlaSpellPanel
+                        check={imlaCheck}
+                        pages={pages}
+                        activePage={activePage}
+                        darkMode={darkMode}
+                        disabled={isProcessing}
+                        onGoToPage={setActivePage}
+                        prominent
+                        className="!mb-0"
+                      />
+                    </div>
+                    <div id="tools-panel-quick" role="tabpanel" aria-labelledby="tools-tab-quick" hidden={toolTab !== 'quick'}>
+                      <CorrectionPanel
+                        text={text}
+                        darkMode={darkMode}
+                        onApply={(value) => setText(value, 'check')}
+                        embedded
+                        onSummary={setQuickCount}
+                      />
+                    </div>
+                    <div id="tools-panel-format" role="tabpanel" aria-labelledby="tools-tab-format" hidden={toolTab !== 'format'}>
+                      {text.trim() ? (
+                        <ReadingFormatControl
+                          mode={readingMode}
+                          onChange={(mode) => { setReadingMode(mode); setDocTab('edit'); }}
+                          darkMode={darkMode}
+                          pageLabel={isMultiPage ? `page ${activePage + 1}` : null}
+                          onHelp={() => openGuide('reading')}
+                        />
+                      ) : (
+                        <p className={`p-4 text-sm ${textMutedClass}`}>Read this page first.</p>
+                      )}
+                    </div>
+                    {aiAvailability?.available && (
+                      <div id="tools-panel-ai" role="tabpanel" aria-labelledby="tools-tab-ai" hidden={toolTab !== 'ai'}>
+                        {aiPanel}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
+            </section>
           )}
         </div>
       </main>

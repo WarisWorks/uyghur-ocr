@@ -42,8 +42,14 @@ function useLexiconSize() {
  * into the personal dictionary (`userDictionary` in `correction/index.js`), so the same
  * word is not flagged again and ranks first next time.
  */
-export default function CorrectionPanel({ text, darkMode, onApply }) {
-  const [expanded, setExpanded] = useState(false);
+/**
+ * `embedded`: shown inside a tab of the tools panel, so always open, with no
+ * collapse header and an empty state instead of disappearing. `onSummary`
+ * receives the number of open suggestions and clean-ups, for a tab badge.
+ */
+export default function CorrectionPanel({ text, darkMode, onApply, embedded = false, onSummary }) {
+  const [expandedState, setExpanded] = useState(false);
+  const expanded = embedded || expandedState;
   const [dismissed, setDismissed] = useState(() => new Set());
   const dictionarySize = useDictionarySize();
   const lexiconSize = useLexiconSize();
@@ -58,8 +64,10 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
   const visibleIssues = analysis.issues.filter((issue) => !dismissed.has(issueKey(issue)));
   const normalizationCount = analysis.normalizations.reduce((sum, n) => sum + n.count, 0);
   const hasAnything = normalizationCount > 0 || visibleIssues.length > 0;
+  const total = normalizationCount + visibleIssues.length;
+  useEffect(() => { onSummary?.(total); }, [onSummary, total]);
 
-  if (!hasAnything && dictionarySize === 0) return null;
+  if (!hasAnything && dictionarySize === 0 && !embedded) return null;
 
   const textClass = darkMode ? 'text-white' : 'text-slate-800';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-slate-500';
@@ -84,12 +92,14 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
   };
 
   return (
-    <div className={`mb-4 rounded-xl border ${
+    <div className={`${embedded ? '' : 'mb-4'} rounded-xl border ${
       darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
     }`}>
       <button
-        onClick={() => setExpanded(!expanded)}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left"
+        type="button"
+        onClick={() => setExpanded(!expandedState)}
+        disabled={embedded}
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left disabled:cursor-default"
       >
         <span className={`text-sm flex items-center gap-2 ${textClass}`}>
           <SpellCheck className="w-4 h-4 text-indigo-400" />
@@ -101,7 +111,7 @@ export default function CorrectionPanel({ text, darkMode, onApply }) {
             {!hasAnything && 'No issues found'}
           </span>
         </span>
-        {expanded ? <ChevronUp className={`w-4 h-4 ${mutedClass}`} /> : <ChevronDown className={`w-4 h-4 ${mutedClass}`} />}
+        {!embedded && (expanded ? <ChevronUp className={`w-4 h-4 ${mutedClass}`} /> : <ChevronDown className={`w-4 h-4 ${mutedClass}`} />)}
       </button>
 
       {expanded && (
