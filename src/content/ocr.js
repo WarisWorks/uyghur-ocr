@@ -44,3 +44,17 @@ export const shortcuts = {
     { key: 'Esc', ug: 'كۆزنەكنى يېپىش', en: 'Close dialogs' },
   ],
 };
+
+/** The legend of the Flagged view: what the two kinds of marks mean. */
+export const flaggedLegend = {
+  spelling: { ug: 'ئىملا خاتالىقى', en: 'Misspelled (Imla)' },
+  unsure: { ug: 'ئىشەنچسىز ئوقۇلغان', en: 'Unsure reading' },
+  unsureHint: {
+    ug: 'سېرىق سۆزنى چېكىپ تېكىستتە تۈزىتىڭ',
+    en: 'Click an amber word to fix it in the text',
+  },
+  runCheck: {
+    ug: 'ئىملا تەكشۈرۈش خاتا يېزىلغان سۆزلەرنىمۇ بەلگىلەيدۇ',
+    en: 'Run the spelling check to also mark misspelled words',
+  },
+};

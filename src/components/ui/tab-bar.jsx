@@ -12,7 +12,7 @@ import { motion } from 'motion/react';
  *
  * @param {object} props
  * @param {Array<{id: string, icon?: React.ElementType, ug: string, en: string,
- *   badge?: number|string|null, badgeTone?: 'red'|'green'|'indigo', title?: string}>} props.tabs
+ *   badge?: number|string|null, badgeTone?: 'red'|'green'|'amber'|'indigo', title?: string}>} props.tabs
  * @param {string} props.value
  * @param {(id: string) => void} props.onChange
  * @param {string} props.idPrefix
@@ -39,6 +39,7 @@ export function TabBar({ tabs, value, onChange, idPrefix, label, darkMode = true
   const tones = {
     red: 'bg-red-500 text-white',
     green: 'bg-emerald-500 text-white',
+    amber: 'bg-amber-500 text-black',
     indigo: darkMode ? 'bg-white/15 text-white' : 'bg-indigo-100 text-indigo-700',
   };
 

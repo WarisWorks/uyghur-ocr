@@ -14,22 +14,30 @@ import { useEffect, useMemo, useRef } from 'react';
  */
 export default function ExtractedTextView({
   text, issues, focus, onFocus, darkMode, emptyLabel = 'No text has been extracted for this page yet.',
+  unsure = [], onPickUnsure,
 }) {
   const containerRef = useRef(null);
 
-  // Plain runs and flagged words, in order. Issues come sorted and never overlap.
+  // Plain runs and marked words, in order: spelling issues, and words the
+  // engine was unsure of where they do not overlap a spelling issue.
   const segments = useMemo(() => {
+    const marks = [
+      ...issues.map((issue) => ({ start: issue.start, end: issue.end, issue })),
+      ...unsure
+        .filter((span) => !issues.some((issue) => span.start < issue.end && issue.start < span.end))
+        .map((span) => ({ start: span.start, end: span.end, unsure: span })),
+    ].sort((a, b) => a.start - b.start);
     const out = [];
     let at = 0;
-    for (const issue of issues) {
-      if (issue.start < at) continue;
-      if (issue.start > at) out.push({ text: text.slice(at, issue.start) });
-      out.push({ text: text.slice(issue.start, issue.end), issue });
-      at = issue.end;
+    for (const mark of marks) {
+      if (mark.start < at) continue;
+      if (mark.start > at) out.push({ text: text.slice(at, mark.start) });
+      out.push({ text: text.slice(mark.start, mark.end), issue: mark.issue, unsure: mark.unsure });
+      at = mark.end;
     }
     if (at < text.length) out.push({ text: text.slice(at) });
     return out;
-  }, [text, issues]);
+  }, [text, issues, unsure]);
 
   // A word hovered in the list: scroll its first occurrence into view here.
   useEffect(() => {
@@ -66,7 +74,27 @@ export default function ExtractedTextView({
     >
       {text.trim() ? (
         <p className="uyghur-text text-xl leading-[2.2] whitespace-pre-wrap break-words" dir="auto">
-          {segments.map((segment, i) => (segment.issue ? (
+          {segments.map((segment, i) => (segment.unsure ? (
+            <span
+              key={i}
+              role="button"
+              tabIndex={0}
+              data-unsure={segment.unsure.confidence}
+              title={`Read with ${segment.unsure.confidence}% confidence · click to fix it in the text`}
+              className={`rounded px-0.5 cursor-pointer underline decoration-dotted decoration-2 decoration-amber-400 underline-offset-[6px] transition-colors ${
+                darkMode ? 'bg-amber-500/10 text-amber-100 hover:bg-amber-500/25' : 'bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+              onClick={() => onPickUnsure?.(segment.unsure)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onPickUnsure?.(segment.unsure);
+                }
+              }}
+            >
+              {segment.text}
+            </span>
+          ) : segment.issue ? (
             <span
               key={i}
               role="button"

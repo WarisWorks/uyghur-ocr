@@ -9,7 +9,7 @@ import {
   Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
-import { docTabs, toolTabs, sourceBar } from '@/content/ocr';
+import { docTabs, toolTabs, sourceBar, flaggedLegend } from '@/content/ocr';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
@@ -47,6 +47,7 @@ import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
 import { createProgressTracker } from '../ocr/progress';
 import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
+import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
 
@@ -282,7 +283,6 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   useEffect(() => {
     // In Compare the reader chose the image beside the text; keep it.
     if (imlaHasResults) setDocTab((tab) => (tab === 'compare' ? tab : 'flagged'));
-    else setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
   }, [imlaHasResults]);
 
   const pageHistory = page ? editHistory[page.id] : undefined;
@@ -308,6 +308,30 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [docTab, compareSource, compareRotation]);
+
+  // Words the engine read with low confidence, found in the current text.
+  // Only for Tesseract results, which carry a confidence per word.
+  const unsure = useMemo(
+    () => (ocrResult?.lines?.length && !aiResult ? unsureSpans(text, ocrResult) : []),
+    [text, ocrResult, aiResult],
+  );
+  const hasFlagged = imlaCheck.hasResults || unsure.length > 0;
+  useEffect(() => {
+    if (!hasFlagged) setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
+  }, [hasFlagged]);
+  /** An unsure word clicked in the Flagged view: select it in the editable text. */
+  const pickUnsure = (span) => {
+    setDocTab('edit');
+    setTimeout(() => {
+      const box = textAreaRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(span.start, span.end);
+      // Bring the selection into view: blur and focus again scroll to the caret.
+      box.blur();
+      box.focus();
+    }, 0);
+  };
 
   // Whether the page's text differs from what was recognised.
   const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
@@ -1894,10 +1918,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       onChange={chooseDocTab}
                       tabs={[
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
-                        ...(imlaCheck.hasResults ? [{
+                        ...(hasFlagged ? [{
                           id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
-                          badge: imlaCheck.activePageIssues.length, badgeTone: 'red',
-                          title: 'The text with the words the spelling check flagged underlined',
+                          badge: imlaCheck.activePageIssues.length + unsure.length,
+                          badgeTone: imlaCheck.activePageIssues.length ? 'red' : 'amber',
+                          title: 'The text with misspelled words and unsure readings marked',
                         }] : []),
                         { id: 'original', icon: ImageIcon, ...docTabs.original },
                         { id: 'compare', icon: Columns2, ...docTabs.compare, title: 'The page image beside the text, to read and fix at once' },
@@ -2013,16 +2038,45 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </div>
                   </div>
 
-                  {imlaCheck.hasResults && docTab === 'flagged' && !showBoxEditor && (
+                  {hasFlagged && docTab === 'flagged' && !showBoxEditor && (
                     <div id="doc-panel-flagged" role="tabpanel" aria-labelledby="doc-tab-flagged">
-                      <p dir="ltr" className={`mb-2 text-xs ${textMutedClass}`} style={{ textAlign: 'right' }}>
-                        {imlaCheck.activePageIssues.length} flagged on {isMultiPage ? `page ${activePage + 1}` : 'this page'} · click a word to find it in the list
-                      </p>
+                      {/* What the two kinds of marks mean, with their counts. */}
+                      <div className={`mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${textMutedClass}`} data-testid="flagged-legend">
+                        {imlaCheck.hasResults ? (
+                          <span className="flex items-center gap-2">
+                            <span className="w-6 border-b-2 border-dotted border-red-400" aria-hidden="true" />
+                            <span className="tabular-nums font-semibold text-red-400">{imlaCheck.activePageIssues.length}</span>
+                            <span className="uyghur-text">{flaggedLegend.spelling.ug}</span>
+                            <span>{flaggedLegend.spelling.en}</span>
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-2">
+                            <span className="uyghur-text">{flaggedLegend.runCheck.ug}</span>
+                            <span dir="ltr">· {flaggedLegend.runCheck.en}</span>
+                          </span>
+                        )}
+                        {unsure.length > 0 && (
+                          <span className="flex items-center gap-2" title={`Words the engine read with under ${UNSURE_BELOW}% confidence`}>
+                            <span className="w-6 border-b-2 border-dotted border-amber-400" aria-hidden="true" />
+                            <span className="tabular-nums font-semibold text-amber-400">{unsure.length}</span>
+                            <span className="uyghur-text">{flaggedLegend.unsure.ug}</span>
+                            <span>{flaggedLegend.unsure.en}</span>
+                          </span>
+                        )}
+                        {unsure.length > 0 && (
+                          <span className="flex items-center gap-2 opacity-80">
+                            <span className="uyghur-text">{flaggedLegend.unsureHint.ug}</span>
+                            <span dir="ltr">· {flaggedLegend.unsureHint.en}</span>
+                          </span>
+                        )}
+                      </div>
                       <ExtractedTextView
                         text={text}
                         issues={imlaCheck.activePageIssues}
                         focus={imlaCheck.focus}
                         onFocus={(word) => { setToolTab('spelling'); imlaCheck.setFocus({ word, from: 'text' }); }}
+                        unsure={unsure}
+                        onPickUnsure={pickUnsure}
                         darkMode={darkMode}
                         emptyLabel={isMultiPage ? `Page ${activePage + 1} has not been read yet.` : undefined}
                       />
