@@ -6,7 +6,12 @@
  * without a network. That needs three things cached, each with the strategy
  * that suits how it changes:
  *
- *   App shell (navigations)       network first, cached copy when offline
+ *   App shell (navigations)       network first, cached copy when offline;
+ *                                 each page (/ and /ocr) keeps its own copy,
+ *                                 and the app's JS/CSS is precached at install
+ *                                 (from precache-manifest.json) so the
+ *                                 installed app, which opens /ocr, starts
+ *                                 offline even if only / was visited
  *   Hashed build assets, fonts,   cache first: a hashed file never changes,
  *     icons, OCR engine files       and the engine files are versioned by URL
  *   /lexicon/* word list          stale-while-revalidate: instant offline,
@@ -15,23 +20,33 @@
  *                                 must be live (availability, quota)
  *   POST /api/share-target        files shared from another app (Web Share
  *                                 Target) are parked in Cache Storage on the
- *                                 device; the page picks them up from ?shared=N
+ *                                 device; the OCR page picks them up from
+ *                                 /ocr?shared=N
  *
  * Tesseract's language models are cached by tesseract.js itself in IndexedDB;
  * the worker script and WASM core it loads are cached here, whether they come
  * from this origin (`npm run vendor:tesseract`) or the public CDN.
  */
 
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `uyghur-ocr-shell-${VERSION}`;
 const ASSET_CACHE = `uyghur-ocr-assets-${VERSION}`;
 const ENGINE_CACHE = 'uyghur-ocr-engine-v1';
 const SHARE_CACHE = 'uyghur-ocr-share';
 const MAX_SHARED_FILES = 20;
 
+/** Each page's HTML, by the paths it is reached at, and where it is cached. */
+const PAGES = {
+  '/': '/index.html',
+  '/index.html': '/index.html',
+  '/ocr': '/ocr/index.html',
+  '/ocr/': '/ocr/index.html',
+  '/ocr/index.html': '/ocr/index.html',
+};
+
 const SHELL_URLS = [
-  '/',
   '/index.html',
+  '/ocr/index.html',
   '/manifest.json',
   '/fonts/ALKATIP Gezit.ttf',
   '/icons/favicon.ico',
@@ -48,12 +63,32 @@ const ENGINE_HOSTS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE)
-      // One missing optional file must not abort the whole install.
-      .then((cache) => Promise.allSettled(SHELL_URLS.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting()),
+    Promise.all([
+      caches.open(SHELL_CACHE)
+        // One missing optional file must not abort the whole install.
+        .then((cache) => Promise.allSettled(SHELL_URLS.map((url) => cache.add(url)))),
+      precacheAppAssets(),
+    ]).then(() => self.skipWaiting()),
   );
 });
+
+/**
+ * Cache the built JS and CSS listed by the build, so both pages, the lazily
+ * loaded OCR page included, open offline. Absent in development: skipped.
+ */
+async function precacheAppAssets() {
+  try {
+    const response = await fetch('/precache-manifest.json', { cache: 'no-store' });
+    if (!response.ok) return;
+    const { files = [] } = await response.json();
+    const cache = await caches.open(ASSET_CACHE);
+    await Promise.allSettled(files.map(async (url) => {
+      if (!(await cache.match(url, { ignoreVary: true }))) await cache.add(url);
+    }));
+  } catch {
+    // Offline or no manifest: assets are still cached as they are used.
+  }
+}
 
 self.addEventListener('activate', (event) => {
   const keep = new Set([SHELL_CACHE, ASSET_CACHE, ENGINE_CACHE, SHARE_CACHE]);
@@ -78,7 +113,7 @@ self.addEventListener('fetch', (event) => {
   if (sameOrigin && url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, SHELL_CACHE, '/index.html'));
+    event.respondWith(networkFirst(request, SHELL_CACHE));
     return;
   }
 
@@ -117,7 +152,10 @@ function isStaticAsset(pathname) {
 
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
+  // These files are versioned by name, so a copy fetched with other request
+  // headers (the install-time precache sends no Origin; a crossorigin
+  // <script> does) is still the right one, whatever Vary says.
+  const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
 
   const response = await fetch(request);
@@ -141,24 +179,30 @@ async function staleWhileRevalidate(request, cacheName) {
   return cached || refresh;
 }
 
-async function networkFirst(request, cacheName, fallbackUrl) {
+async function networkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
+  const page = PAGES[new URL(request.url).pathname];
   try {
     const response = await fetch(request);
-    // Only the app itself becomes the offline fallback — not, say, a
+    // Only the app's own pages become offline copies — not, say, a
     // search-console verification page that happens to be navigated to.
-    const { pathname } = new URL(request.url);
-    if (response.ok && (pathname === '/' || pathname === '/index.html')) {
-      cache.put(fallbackUrl, response.clone());
+    if (page && response.ok && !response.redirected) {
+      cache.put(page, response.clone());
     }
     return response;
   } catch {
-    return (await cache.match(request)) || (await cache.match(fallbackUrl)) || Response.error();
+    // Any page's HTML runs the whole app, which shows the page the URL
+    // names; so the landing page's copy can stand in for /ocr's and back.
+    return (page && await cache.match(page))
+      || (await cache.match(request))
+      || (await cache.match('/ocr/index.html'))
+      || (await cache.match('/index.html'))
+      || Response.error();
   }
 }
 
 /**
- * Keep shared files on the device (never uploaded) and open the app, which
+ * Keep shared files on the device (never uploaded) and open the OCR page, which
  * reads them from SHARE_CACHE. Replaces any earlier share not yet picked up.
  */
 async function receiveShare(request) {
@@ -180,5 +224,5 @@ async function receiveShare(request) {
   } catch {
     count = 0;
   }
-  return Response.redirect(`/?shared=${count}`, 303);
+  return Response.redirect(`/ocr?shared=${count}`, 303);
 }
