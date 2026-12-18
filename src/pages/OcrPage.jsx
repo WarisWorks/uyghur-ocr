@@ -13,7 +13,7 @@ import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
-  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
@@ -37,6 +37,7 @@ import { directionFor } from '../ocr/layout';
 import {
   loadHistory, addHistoryItem, clearHistory as clearStoredHistory, importHistory, exportHistory,
 } from '../storage/history';
+import { listJobs, loadJob, saveJob, removeJob, worthSaving } from '../storage/jobs';
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
 import FindReplacePanel from '../components/FindReplacePanel';
@@ -181,6 +182,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // New feature states
   const [history, setHistory] = useState([]);
+  /** Saved work on this device, for "continue where you left off". */
+  const [savedJobs, setSavedJobs] = useState([]);
+  const [saveState, setSaveState] = useState(null); // 'saved' | 'error'
+  const [openingJob, setOpeningJob] = useState(false);
+  /** The PDFs of the document, kept for saving: [{name, blob}]. */
+  const pdfSourcesRef = useRef([]);
   const [historyNotice, setHistoryNotice] = useState(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   // What the last "read all pages" run left unread, shown until dismissed.
@@ -504,7 +511,62 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   useEffect(() => {
     let cancelled = false;
     loadHistory().then((items) => { if (!cancelled) setHistory(items); });
+    listJobs().then((jobs) => { if (!cancelled) setSavedJobs(jobs); });
     return () => { cancelled = true; };
+  }, []);
+
+  // ── Saved work: the document is kept on this device as it changes, so a
+  //    long job can be closed and continued later. ────────────────────────
+  /** The document as saved work, or null when there is nothing to keep. */
+  const buildJob = () => (documentId && worthSaving(pages) ? {
+    id: documentId,
+    name: documentName || 'document',
+    language,
+    activePage,
+    updatedAt: Date.now(),
+    pdfs: pdfSourcesRef.current,
+    pages: pages.map((p) => ({
+      name: p.name,
+      pdf: p.pdfSource ?? null,
+      // Photos are kept as they are; PDF pages render again from the PDF.
+      image: p.pdfSource ? null : p.image,
+      thumb: p.thumb,
+      text: p.text,
+      outcome: p.outcome,
+      ocrResult: p.ocrResult,
+      preprocessInfo: p.preprocessInfo,
+      confidence: p.confidence,
+      aiResult: p.aiResult,
+      region: p.region,
+      reviewed: Boolean(p.reviewed),
+    })),
+  } : null);
+  const persistJob = (job) => (job
+    ? saveJob(job)
+      .then(() => { setSaveState('saved'); return listJobs(); })
+      .then((jobs) => setSavedJobs(jobs))
+      .catch((error) => { console.warn('Could not save the work:', error); setSaveState('error'); })
+    : Promise.resolve());
+  const latestJobRef = useRef(null);
+  useEffect(() => { latestJobRef.current = buildJob; });
+  // Debounced: a save copies every page, so it waits for a pause.
+  useEffect(() => {
+    const job = buildJob();
+    if (!job) return undefined;
+    const timer = setTimeout(() => persistJob(job), 1500);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, activePage, documentId, documentName, language]);
+  // Leaving the tab (or the phone locking) saves at once.
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') {
+        const job = latestJobRef.current?.();
+        if (job) saveJob(job).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', flush);
+    return () => document.removeEventListener('visibilitychange', flush);
   }, []);
 
   // Ask the server once whether an AI fallback is configured, so the button is
@@ -597,6 +659,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
+    pdfSourcesRef.current = [];
+    setSaveState(null);
     setAiError(null);
     setInputError(null);
     setShowBoxEditor(false);
@@ -644,10 +708,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         if (isPdfFile(file)) {
           const pdf = await openPdf(file);
           openPdfsRef.current.push(pdf);
+          const pdfIndex = pdfSourcesRef.current.push({ name: file.name, blob: file }) - 1;
           for (let n = 1; n <= pdf.pageCount; n++) {
             const created = makePage({
               name: `${file.name} · ${n}`,
               render: () => pdf.renderPage(n),
+              pdfSource: { file: pdfIndex, page: n },
             });
             loaded.push(created);
             thumbJobs.push({ id: created.id, run: () => pdf.renderThumbnail(n) });
@@ -1211,8 +1277,64 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     window.open(`https://t.me/share/url?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  // Clear all
+  /** Open saved work: the PDFs again, and every page as it was left. */
+  const continueJob = async (id) => {
+    setOpeningJob(true);
+    setInputError(null);
+    try {
+      const job = await loadJob(id);
+      if (!job) throw new Error('missing');
+      resetDocumentState();
+      const pdfs = [];
+      for (const source of job.pdfs ?? []) {
+        const pdf = await openPdf(source.blob);
+        openPdfsRef.current.push(pdf);
+        pdfs.push(pdf);
+      }
+      pdfSourcesRef.current = job.pdfs ?? [];
+      setPages(job.pages.map((saved) => makePage({
+        ...saved,
+        pdfSource: saved.pdf,
+        render: saved.pdf ? () => pdfs[saved.pdf.file].renderPage(saved.pdf.page) : null,
+        image: saved.image ?? null,
+      })));
+      setActivePage(Math.min(job.activePage ?? 0, job.pages.length - 1));
+      setDocumentId(job.id);
+      setDocumentName(job.name);
+      if (job.language) setLanguage(job.language);
+      setSaveState('saved');
+    } catch (error) {
+      console.error('Could not open saved work:', error);
+      setInputError(t(jobsCopy.openFailed));
+    } finally {
+      setOpeningJob(false);
+    }
+  };
+  const forgetJob = async (job) => {
+    if (!window.confirm(fill(t(jobsCopy.removeConfirm), { name: job.name }))) return;
+    await removeJob(job.id);
+    setSavedJobs(await listJobs());
+  };
+  /** Mark the page on screen as reviewed (or not). */
+  const toggleReviewed = () => {
+    if (!page) return;
+    patchPage(activePage, (p) => ({ reviewed: !p.reviewed }));
+  };
+  const nextUnreviewed = () => {
+    const list = pagesRef.current;
+    for (let k = 1; k <= list.length; k++) {
+      const i = (activePage + k) % list.length;
+      if (!list[i].reviewed && list[i].text?.trim()) {
+        setActivePage(i);
+        setShowBoxEditor(false);
+        return;
+      }
+    }
+  };
+
+  // Clear all. The document stays in saved work, to continue later.
   const clearAll = () => {
+    persistJob(buildJob());
     resetDocumentState();
     setPages([]);
     setActivePage(0);
@@ -1336,6 +1458,66 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   </p>
                 )}
               </div>
+  );
+  /** "Continue where you left off": saved work on this device. */
+  const savedWorkList = (openingJob || savedJobs.length > 0) && (
+    <section className="mt-6" aria-labelledby="saved-work-title" data-testid="saved-work">
+      <div className="mb-3 flex items-baseline justify-between gap-3 flex-wrap">
+        <h2 id="saved-work-title" className={`text-base font-semibold ${textClass}`}>
+          <T v={jobsCopy.continueTitle} />
+        </h2>
+        <T v={jobsCopy.continueHint} className={`text-xs ${textMutedClass}`} />
+      </div>
+      {openingJob ? (
+        <p className={`flex items-center gap-2 text-sm ${textMutedClass}`}>
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" /> <T v={jobsCopy.opening} />
+        </p>
+      ) : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {savedJobs.map((job) => (
+            <li
+              key={job.id}
+              className={`flex items-center gap-3 rounded-2xl border p-3 ${darkMode ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-white'}`}
+            >
+              {job.thumb ? (
+                <img src={job.thumb} alt="" className="w-12 h-14 shrink-0 rounded-lg object-cover bg-white" />
+              ) : (
+                <span className={`w-12 h-14 shrink-0 rounded-lg flex items-center justify-center ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`}>
+                  <FileText className="w-5 h-5 text-indigo-400" aria-hidden="true" />
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-sm font-medium ${textClass}`} dir="auto">{job.name}</span>
+                <span className={`block text-xs ${textMutedClass}`}>
+                  {job.pageCount > 1
+                    ? fill(t(jobsCopy.summary), { read: job.readCount, pages: job.pageCount, reviewed: job.reviewedCount })
+                    : t(jobsCopy.summaryOne)}
+                </span>
+                <span className={`block text-[11px] ${textMutedClass} opacity-80`}>
+                  {fill(t(jobsCopy.savedAgo), { time: new Date(job.updatedAt).toLocaleString(uiLang === 'ug' ? 'ug' : 'en') })}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => continueJob(job.id)}
+                className="min-h-10 px-3 rounded-xl text-sm font-medium bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shrink-0"
+              >
+                <T v={jobsCopy.continue} />
+              </button>
+              <button
+                type="button"
+                onClick={() => forgetJob(job)}
+                className={`min-h-10 min-w-10 rounded-xl flex items-center justify-center shrink-0 ${iconButtonClass}`}
+                title={t(jobsCopy.remove)}
+                aria-label={t(jobsCopy.remove)}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
   const imageToolsButton = (
                   <button
@@ -1503,6 +1685,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   pages={pages}
                   activeIndex={activePage}
                   onSelect={(index) => { setActivePage(index); setShowBoxEditor(false); }}
+                  onNextUnreviewed={nextUnreviewed}
                   darkMode={darkMode}
                   processingIndex={batch ? batch.active : (isProcessing ? activePage : null)}
                 />
@@ -2015,7 +2198,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
               isDragging ? 'border-indigo-500 bg-indigo-500/10 scale-[1.01]' : ''
             }`}
           >
-            {!hasDocument ? uploadArea : hasResult ? (
+            {!hasDocument ? <>{uploadArea}{savedWorkList}</> : hasResult ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-3 flex-wrap">
                   <button
@@ -2134,7 +2317,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         </span>
                       )}
                     </h2>
-                    <div className={`text-xs ${textMutedClass} flex items-center gap-2`}>
+                    <div className={`text-xs ${textMutedClass} flex items-center gap-x-2 gap-y-0.5 flex-wrap`}>
                       <T v={{ ug: fill(ui.words.ug, { n: wordCount }), en: fill(ui.words.en, { n: wordCount }) }} />
                       <span>•</span>
                       <T v={{ ug: fill(ui.chars.ug, { n: charCount }), en: fill(ui.chars.en, { n: charCount }) }} />
@@ -2152,6 +2335,18 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <span className="text-indigo-400 flex items-center gap-1">
                             <Sparkle className="w-3 h-3" />
                             {aiResult.sourceLabel}
+                          </span>
+                        </>
+                      )}
+                      {saveState && (
+                        <>
+                          <span>•</span>
+                          <span
+                            className={saveState === 'error' ? 'text-amber-500' : 'text-emerald-500/90'}
+                            data-testid="save-state"
+                            role={saveState === 'error' ? 'alert' : undefined}
+                          >
+                            <T v={saveState === 'error' ? jobsCopy.saveFailed : jobsCopy.saved} />
                           </span>
                         </>
                       )}
@@ -2265,6 +2460,21 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         <span className="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-400" data-testid="edited-badge">
                           <T v={ui.edited} />
                         </span>
+                      )}
+                      {text.trim() && (
+                        <button
+                          type="button"
+                          onClick={toggleReviewed}
+                          aria-pressed={Boolean(page?.reviewed)}
+                          data-testid="mark-reviewed"
+                          className={page?.reviewed
+                            ? `${editButtonBase} border-emerald-500 bg-emerald-600 text-white`
+                            : editButtonClass}
+                          title={t(jobsCopy.reviewedTitle)}
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          <T v={page?.reviewed ? jobsCopy.reviewed : jobsCopy.markReviewed} />
+                        </button>
                       )}
                       {ocrResult?.lines?.length > 0 && preprocessInfo && (
                       <button

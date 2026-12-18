@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   X, Upload, SlidersHorizontal, ScanText, PencilLine, SpellCheck, BookOpenText, Languages, FileDown,
   Sparkles, WifiOff, Lightbulb, ScanLine, Wand2, Newspaper, Feather, Undo, Redo, Undo2, ImagePlus,
-  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe, Search, Rows3,
+  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe, Search, Rows3, Save, CheckCircle,
 } from 'lucide-react';
 import { T, useT } from '../i18n/language';
 
@@ -179,6 +179,8 @@ const SECTIONS = [
     items: [
       { icon: Globe, ug: 'بەتنىڭ ئۈستىدىكى «ئۇ | EN» بىلەن كۆرۈنمە يۈز تىلىنى ئۇيغۇرچە ياكى ئىنگلىزچىگە ئالماشتۇرۇڭ. تاللىشىڭىز ئېسىدە قالىدۇ.', en: 'Switch the interface between Uyghur and English with ئۇ | EN at the top. Your choice is remembered.' },
       { icon: WifiOff, ug: 'بىر قېتىم ئاچقاندىن كېيىن، تورسىزمۇ ئىشلەيدۇ. ئۇنى ئەپ سۈپىتىدە ئورنىتالايسىز.', en: 'After the first visit it works offline, and can be installed as an app.' },
+      { icon: Save, ug: 'ئىشىڭىز ئۈسكۈنىڭىزدە ئاپتوماتىك ساقلىنىدۇ. بەتنى تاقىسىڭىزمۇ، كېيىن «قالغان يەردىن داۋاملاشتۇرۇش» تىن ئېچىپ، ئۇزۇن كىتابنى بىرنەچچە كۈندە تۈگىتەلەيسىز.', en: 'Your work is saved on your device as you go. Close the tab and pick it up later from “Continue where you left off”, so a long book can take several days.' },
+      { icon: CheckCircle, ug: '«تەكشۈرۈلدى دەپ بەلگىلەش» بىلەن تۈگىگەن بەتلەرنى بەلگىلەڭ؛ «تەكشۈرۈلمىگەن كېيىنكى بەت» قالغىنىغا ئاپىرىدۇ.', en: 'Mark as reviewed tracks the pages you have finished; Next unreviewed page takes you to the rest.' },
       { icon: History, ug: 'ئىلگىرىكى نەتىجىلەر «تارىخ» تا ساقلىنىدۇ (پەقەت ئۈسكۈنىڭىزدە).', en: 'Past results are kept in History, on your device only.' },
       { icon: Keyboard, ug: 'قىسقا كۇنۇپكىلارنى كۆرۈش ئۈچۈن ? نى بېسىڭ.', en: 'Press ? to see the keyboard shortcuts.' },
     ],

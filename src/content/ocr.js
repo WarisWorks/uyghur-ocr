@@ -432,3 +432,35 @@ export const lineLinkCopy = {
   line: { ug: '{n}-قۇر', en: 'Line {n}' },
   notInText: { ug: 'بۇ قۇر تېكىستتە تېپىلمىدى (ئۆچۈرۈلگەن ياكى كۆپ ئۆزگەرتىلگەن بولۇشى مۇمكىن).', en: 'This line was not found in the text (it may have been deleted or changed a lot).' },
 };
+
+/** Saved work and review marks. */
+export const jobsCopy = {
+  continueTitle: { ug: 'قالغان يەردىن داۋاملاشتۇرۇش', en: 'Continue where you left off' },
+  continueHint: { ug: 'ئىشىڭىز بۇ ئۈسكۈنىدە ئاپتوماتىك ساقلىنىدۇ.', en: 'Your work is saved on this device automatically.' },
+  continue: { ug: 'داۋاملاشتۇرۇش', en: 'Continue' },
+  remove: { ug: 'ساقلانغان ئىشنى ئۆچۈرۈش', en: 'Remove saved work' },
+  removeConfirm: { ug: '«{name}» نىڭ ساقلانغان ئىشىنى ئۆچۈرەمسىز؟', en: 'Remove the saved work for “{name}”?' },
+  summary: { ug: '{read} / {pages} بەت ئوقۇلدى · {reviewed} تەكشۈرۈلدى', en: '{read} of {pages} pages read · {reviewed} reviewed' },
+  summaryOne: { ug: 'بىر بەت', en: 'One page' },
+  savedAgo: { ug: 'ساقلانغان ۋاقتى: {time}', en: 'Saved {time}' },
+  opening: { ug: 'ساقلانغان ئىش ئېچىلىۋاتىدۇ…', en: 'Opening saved work…' },
+  openFailed: { ug: 'ساقلانغان ئىشنى ئاچقىلى بولمىدى.', en: 'Could not open the saved work.' },
+  saved: { ug: 'بۇ ئۈسكۈنىدە ساقلاندى', en: 'Saved on this device' },
+  saveFailed: { ug: 'ساقلىغىلى بولمىدى (ساقلاش بوشلۇقى تولغان بولۇشى مۇمكىن)', en: 'Could not save (storage may be full)' },
+  markReviewed: { ug: 'تەكشۈرۈلدى دەپ بەلگىلەش', en: 'Mark as reviewed' },
+  reviewed: { ug: 'تەكشۈرۈلدى', en: 'Reviewed' },
+  reviewedTitle: { ug: 'بۇ بەتنى تەكشۈرۈپ بولدىڭىزمۇ؟ بەلگىلىسىڭىز، بەتلەر تىزىملىكىدە ✓ كۆرۈنىدۇ.', en: 'Done checking this page? Marked pages show a ✓ in the page list.' },
+  nextUnreviewed: { ug: 'تەكشۈرۈلمىگەن كېيىنكى بەت', en: 'Next unreviewed page' },
+  reviewedCount: { ug: '{n} / {total} تەكشۈرۈلدى', en: '{n} of {total} reviewed' },
+};
+
+/** The page strip of a multi-page document. */
+export const pageStripCopy = {
+  pages: { ug: '{n} بەت', en: '{n} pages' },
+  done: { ug: '{n} / {total} ئوقۇلدى', en: '{n}/{total} done' },
+  noText: { ug: '{n} بەتتە تېكىست يوق', en: '{n} with no text' },
+  list: { ug: 'بەتلەر', en: 'Pages' },
+  failed: { ug: '{name} — ئوقۇغىلى بولمىدى', en: '{name} — could not be read' },
+  empty: { ug: '{name} — تېكىست تېپىلمىدى', en: '{name} — no text found' },
+  reviewed: { ug: '{name} — تەكشۈرۈلدى', en: '{name} — reviewed' },
+};
