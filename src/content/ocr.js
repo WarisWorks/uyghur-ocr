@@ -70,3 +70,14 @@ export const straighten = {
   off: { ug: 'تاقاق', en: 'Off' },
   done: { ug: 'بەت تۈزلەندى', en: 'page straightened' },
 };
+
+/** Reading only part of the page. */
+export const area = {
+  select: { ug: 'بىر قىسمىنى تاللاش', en: 'Select an area to read' },
+  hint: { ug: 'ئوقۇيدىغان قىسمىنى بەت ئۈستىدە سىزىپ تاللاڭ', en: 'Drag on the page to choose the part to read' },
+  done: { ug: 'تامام', en: 'Done' },
+  cancel: { ug: 'بىكار قىلىش', en: 'Cancel' },
+  selected: { ug: 'پەقەت تاللانغان قىسمى ئوقۇلىدۇ', en: 'Only the selected area will be read' },
+  change: { ug: 'ئۆزگەرتىش', en: 'Change area' },
+  whole: { ug: 'پۈتۈن بەتنى ئوقۇش', en: 'Read the whole page' },
+};

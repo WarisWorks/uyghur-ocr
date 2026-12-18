@@ -6,10 +6,10 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop, SquareDashedMousePointer,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
-import { docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy } from '@/content/ocr';
+import { docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy } from '@/content/ocr';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
@@ -49,6 +49,8 @@ import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
 import { createProgressTracker } from '../ocr/progress';
 import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
+import { cropDataUrl, isWholeImage } from '../utils/cropImage';
+import RegionSelector from '../components/RegionSelector';
 import { unsureSpans, UNSURE_BELOW } from '../ocr/unsure';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
@@ -95,6 +97,8 @@ function makePage(fields) {
     confidence: null,
     aiResult: null,
     doc: null,
+    // The part of the page to read (fractions of the image), or null for all.
+    region: null,
     ...fields,
   };
 }
@@ -280,9 +284,13 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // document once chosen; the other views are not.
   const [docTab, setDocTab] = useState(preferredDocView);
   const [compareZoom, setCompareZoom] = useState(false);
-  // Compare shows the page turned as set in Image Tools (the OCR reads it
-  // turned too). A rotated copy, made after the slider settles.
+  // The page turned as set in Image Tools (the OCR reads it turned too), for
+  // the previews: a rotated copy, made after the slider settles. A CSS
+  // rotation would keep the unturned box, so a turned page would spill over
+  // the controls around it.
   const [rotatedCompare, setRotatedCompare] = useState(null);
+  /** Drawing a box on the page to read only that part. */
+  const [selectingArea, setSelectingArea] = useState(false);
   const chooseDocTab = (id) => {
     setShowBoxEditor(false);
     setDocTab(id);
@@ -312,10 +320,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const compareRotation = normalizeAngle(imageAdjustments.rotation);
   const compareSource = pages[activePage]?.image ?? null;
   useEffect(() => {
-    if (docTab !== 'compare' || !compareSource || compareRotation === 0) {
-      setRotatedCompare(null);
-      return undefined;
-    }
+    // Nothing to make: the consumers check the copy matches the image and
+    // angle on screen, so an old copy is simply not used.
+    if (!compareSource || compareRotation === 0) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       rotateDataUrl(compareSource, compareRotation)
@@ -323,7 +330,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         .catch(() => { if (!cancelled) setRotatedCompare(null); });
     }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [docTab, compareSource, compareRotation]);
+  }, [compareSource, compareRotation]);
 
   // Words the engine read with low confidence, found in the current text.
   // Only for Tesseract results, which carry a confidence per word.
@@ -332,9 +339,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     [text, ocrResult, aiResult],
   );
   const hasFlagged = imlaCheck.hasResults || unsure.length > 0;
-  useEffect(() => {
-    if (!hasFlagged) setDocTab((tab) => (tab === 'flagged' ? 'edit' : tab));
-  }, [hasFlagged]);
+  // The view on screen: Flagged falls back to the text once nothing is
+  // flagged (the chosen tab is kept, so it returns with new marks).
+  const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
     setDocTab('edit');
@@ -501,6 +508,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const resetDocumentState = () => {
     setDocTab(preferredDocView());
     setCompareZoom(false);
+    setSelectingArea(false);
     setToolTab('spelling');
     openPdfsRef.current.forEach((pdf) => pdf.close().catch(() => {}));
     openPdfsRef.current = [];
@@ -674,8 +682,18 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     // One forward-only figure for the whole run (see ocr/progress.js).
     const tracker = createProgressTracker(onProgress);
     tracker.report('prepare', 0);
-    const source = await ensurePageImage(index);
-    if (!source) throw new Error('This page has no image to read.');
+    const pageImage = await ensurePageImage(index);
+    if (!pageImage) throw new Error('This page has no image to read.');
+    // Part of the page: cut it out first (from the page as turned in Image
+    // Tools, where the box was drawn), and read only that.
+    const region = pagesRef.current[index]?.region;
+    const partial = Boolean(region) && !isWholeImage(region);
+    const turn = normalizeAngle(imageAdjustments.rotation);
+    const source = partial
+      ? await cropDataUrl(turn ? await rotateDataUrl(pageImage, turn) : pageImage, region)
+      : pageImage;
+    const adjustments = partial ? { ...imageAdjustments, rotation: 0 } : imageAdjustments;
+    const areaStep = partial ? [`read the selected area only (${Math.round(region.w * 100)}% × ${Math.round(region.h * 100)}% of the page)`] : [];
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -690,15 +708,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           const prepared = await preprocessImage(source, {
             preset: preprocessPreset,
             straighten: straightenPage,
-            adjustments: imageAdjustments,
+            adjustments,
             // Retrying means the first attempt exhausted memory, so cap harder.
             maxEdge: attempt > 0 ? 1600 : (isMobile() ? 2000 : 2600),
           });
           ocrInput = prepared.dataUrl;
-          steps = prepared.steps;
+          steps = [...areaStep, ...prepared.steps];
           info = {
             preset: prepared.preset,
-            steps: prepared.steps,
+            steps,
             skewAngle: prepared.skewAngle,
             straightened: prepared.straightened,
             dataUrl: prepared.dataUrl,
@@ -1436,16 +1454,86 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </button>
                   </div>
                 );
+  const pageRegion = page?.region ?? null;
+  const showingProcessed = showPreprocessedPreview && preprocessInfo;
+  const turnedImage = rotatedCompare && rotatedCompare.source === image && rotatedCompare.angle === compareRotation
+    ? rotatedCompare.url
+    : null;
+  /** Under the page preview: choose a part of the page to read. */
+  const areaControls = image && !showingProcessed && (
+    <div className="mt-3 flex items-center justify-center gap-2 flex-wrap text-sm" data-testid="area-controls">
+      {selectingArea ? (
+        <>
+          <span className={`flex items-center gap-2 ${textMutedClass}`}>
+            <SquareDashedMousePointer className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+            <span className="uyghur-text">{areaCopy.hint.ug}</span>
+            <span className="text-xs">{areaCopy.hint.en}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectingArea(false)}
+            disabled={!pageRegion}
+            className="min-h-9 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium disabled:opacity-40 flex items-center gap-1.5"
+          >
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="uyghur-text">{areaCopy.done.ug}</span> {areaCopy.done.en}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSelectingArea(false); patchPage(activePage, { region: null }); }}
+            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}
+          >
+            <span className="uyghur-text">{areaCopy.cancel.ug}</span> {areaCopy.cancel.en}
+          </button>
+        </>
+      ) : pageRegion ? (
+        <>
+          <span className="flex items-center gap-2 px-2.5 py-1 rounded-full text-xs bg-indigo-500/15 text-indigo-300" data-testid="area-selected">
+            <SquareDashedMousePointer className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="uyghur-text">{areaCopy.selected.ug}</span>
+            <span>{areaCopy.selected.en}</span>
+          </span>
+          <button type="button" onClick={() => setSelectingArea(true)} className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}>
+            <span className="uyghur-text">{areaCopy.change.ug}</span> {areaCopy.change.en}
+          </button>
+          <button type="button" onClick={() => patchPage(activePage, { region: null })} className={`min-h-9 px-3 py-1.5 rounded-lg text-xs ${iconButtonClass}`}>
+            <span className="uyghur-text">{areaCopy.whole.ug}</span> {areaCopy.whole.en}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setSelectingArea(true)}
+          disabled={isProcessing}
+          className={`min-h-9 px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 disabled:opacity-40 ${iconButtonClass}`}
+          title="Draw a box on the page to read only that part: one article, a table or a caption"
+        >
+          <SquareDashedMousePointer className="w-4 h-4" aria-hidden="true" />
+          <span className="uyghur-text">{areaCopy.select.ug}</span>
+          <span>{areaCopy.select.en}</span>
+        </button>
+      )}
+    </div>
+  );
   const imagePreview = (
                 <div className="relative overflow-hidden rounded-2xl">
-                  {image ? (
+                  {image && !showingProcessed && (selectingArea || pageRegion) ? (
+                    <RegionSelector
+                      src={compareRotation ? (turnedImage ?? image) : image}
+                      alt="Uploaded"
+                      region={pageRegion}
+                      editing={selectingArea}
+                      onChange={(next) => patchPage(activePage, { region: next })}
+                      imgClassName={`${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} rounded-xl`}
+                      imgStyle={{ filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)` }}
+                    />
+                  ) : image ? (
                     <img
-                      src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+                      src={showingProcessed ? preprocessInfo.dataUrl : (compareRotation ? (turnedImage ?? image) : image)}
                       alt="Uploaded"
                       className={`w-full ${hasResult ? 'max-h-[70vh]' : 'max-h-[350px]'} object-contain rounded-xl`}
-                      style={showPreprocessedPreview && preprocessInfo ? undefined : {
+                      style={showingProcessed ? undefined : {
                         filter: `brightness(${imageAdjustments.brightness}%) contrast(${imageAdjustments.contrast}%)`,
-                        transform: `rotate(${imageAdjustments.rotation}deg)`
                       }}
                     />
                   ) : (
@@ -1470,6 +1558,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       What the OCR engine sees
                     </span>
                   )}
+                  {areaControls}
                 </div>
   );
   const preprocessBox = preprocessInfo && (
@@ -1559,7 +1648,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   )}
                 </div>
   );
-  const comparing = docTab === 'compare' && !showBoxEditor;
+  const comparing = docView === 'compare' && !showBoxEditor;
   /** Compare: the page image, scrollable, with zoom and the processed view. */
   const compareImage = (
     <figure className="min-w-0 order-first md:order-last md:sticky md:top-[10rem]" data-testid="compare-image">
@@ -2013,7 +2102,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     in a right-to-left page, on top on a phone). */}
                 <div
                   data-testid="document-pane"
-                  data-view={comparing ? 'compare' : docTab}
+                  data-view={comparing ? 'compare' : docView}
                   className={`${comparing ? 'lg:col-span-12 2xl:col-span-8' : 'lg:col-span-7'} min-w-0 rounded-3xl border backdrop-blur-xl p-3 md:p-4 ${cardClass}`}
                 >
                   <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
@@ -2021,7 +2110,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       idPrefix="doc"
                       label="Show the text or the page"
                       darkMode={darkMode}
-                      value={showBoxEditor ? 'edit' : docTab}
+                      value={showBoxEditor ? 'edit' : docView}
                       onChange={chooseDocTab}
                       tabs={[
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
@@ -2092,7 +2181,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     id={comparing ? 'doc-panel-compare' : 'doc-panel-edit'}
                     role="tabpanel"
                     aria-labelledby={comparing ? 'doc-tab-compare' : 'doc-tab-edit'}
-                    hidden={showBoxEditor || (docTab !== 'edit' && docTab !== 'compare')}
+                    hidden={showBoxEditor || (docView !== 'edit' && docView !== 'compare')}
                     className={comparing ? 'grid grid-cols-1 md:grid-cols-2 gap-4 items-start' : ''}
                     data-testid={comparing ? 'compare-view' : undefined}
                   >
@@ -2145,7 +2234,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     </div>
                   </div>
 
-                  {hasFlagged && docTab === 'flagged' && !showBoxEditor && (
+                  {hasFlagged && docView === 'flagged' && !showBoxEditor && (
                     <div id="doc-panel-flagged" role="tabpanel" aria-labelledby="doc-tab-flagged">
                       {/* What the two kinds of marks mean, with their counts. */}
                       <div className={`mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${textMutedClass}`} data-testid="flagged-legend">
@@ -2194,7 +2283,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     id="doc-panel-original"
                     role="tabpanel"
                     aria-labelledby="doc-tab-original"
-                    hidden={showBoxEditor || docTab !== 'original'}
+                    hidden={showBoxEditor || docView !== 'original'}
                     className="space-y-3"
                   >
                     {imagePreview}
