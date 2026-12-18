@@ -12,6 +12,7 @@ import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
@@ -970,7 +971,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       if (result.quota) setAiQuota(result.quota);
 
       if (!result.text.trim()) {
-        setAiError('The model could not find any readable text in this image.');
+        setAiError(aiCopy.empty);
         return;
       }
 
@@ -980,9 +981,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       console.error('AI fallback error:', error);
       if (error?.quota) setAiQuota(error.quota);
       setAiError(
-        error instanceof FallbackError
+        error instanceof FallbackError && error.code !== 'network_error'
           ? error.message
-          : 'Could not reach the transcription service.',
+          : aiCopy.unreachable,
       );
     } finally {
       setIsTranscribingWithAi(false);
@@ -1728,16 +1729,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           <AlertTriangle className="w-4 h-4 mt-px text-amber-500 shrink-0" />
                           <span>
                             <span className={darkMode ? 'text-amber-300' : 'text-amber-700'}>
-                              This result looks unreliable.
+                              {t(aiCopy.unreliable)}
                             </span>{' '}
-                            {aiAvailability.label} reads handwriting and damaged scans far better
-                            than the on-device engine.
+                            {fill(t(aiCopy.unreliableHint), { name: aiAvailability.label })}
                           </span>
                         </>
                       ) : (
                         <>
                           <Sparkle className="w-4 h-4 mt-px text-indigo-400 shrink-0" />
-                          <span>Not quite right? Try a second opinion from {aiAvailability.label}.</span>
+                          <span>{fill(t(aiCopy.secondOpinion), { name: aiAvailability.label })}</span>
                         </>
                       )}
                     </div>
@@ -1750,12 +1750,12 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       {isTranscribingWithAi ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Reading…</span>
+                          <T v={aiCopy.reading} />
                         </>
                       ) : (
                         <>
                           <Sparkle className="w-4 h-4" />
-                          <span>Improve with AI</span>
+                          <T v={aiCopy.improve} />
                         </>
                       )}
                     </button>
@@ -1764,13 +1764,13 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   {/* Sending the image off the device is worth stating plainly,
                       once, at the point of decision. */}
                   <p className={`mt-2 text-[11px] ${textMutedClass} opacity-70 flex items-center justify-between gap-3 flex-wrap`}>
-                    <span>Sends this image to {aiAvailability.label} for transcription. Nothing is stored.</span>
+                    <span>{fill(t(aiCopy.sends), { name: aiAvailability.label })}</span>
                     {aiQuota?.limit != null && (
                       <span
                         className={aiQuota.remaining === 0 ? 'text-amber-400' : ''}
-                        title={`Resets ${new Date(aiQuota.resetAt).toLocaleString()}`}
+                        title={fill(t(aiCopy.resets), { time: new Date(aiQuota.resetAt).toLocaleString() })}
                       >
-                        {aiQuota.remaining} / {aiQuota.limit} AI reads left today
+                        {fill(t(aiCopy.quota), { left: aiQuota.remaining, limit: aiQuota.limit })}
                       </span>
                     )}
                   </p>
@@ -1778,7 +1778,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                   {aiError && (
                     <p className="mt-2 text-xs text-red-400 flex items-center gap-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      {aiError}
+                      {t(aiError)}
                     </p>
                   )}
                 </div>
@@ -2057,7 +2057,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                     onGroundTruth={downloadGroundTruth}
                     canGroundTruth={groundTruthAvailable}
                     onFormattedText={formatted ? downloadFormattedText : null}
-                    formattedLabel={formatted ? READING_MODE_NAMES[readingMode] : null}
+                    formattedLabel={formatted ? readingModeNames[readingMode] : null}
                   />
 <button
                     onClick={shareToWhatsApp}
@@ -2287,15 +2287,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         id: 'spelling', icon: SpellCheck, ...toolTabs.spelling,
                         badge: imlaCheck.hasResults ? (imlaCheck.summary?.list?.length ?? null) : null,
                         badgeTone: imlaCheck.summary?.list?.length ? 'red' : 'green',
-                        title: 'Check spelling with Imla (441,000-word dictionary, online)',
+                        title: t(imlaCopy.tabTitle),
                       },
                       {
                         id: 'quick', icon: Zap, ...toolTabs.quick,
                         badge: quickCount || null,
-                        title: 'Instant check on this device, offline: likely recognition errors and clean-ups',
+                        title: t(textCheckCopy.tabTitle),
                       },
                       { id: 'format', icon: BookOpenText, ...toolTabs.format, badge: readingMode !== 'original' ? '✓' : null, badgeTone: 'green' },
-                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: 'A second reading by an AI model' }] : []),
+                      ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: t(aiCopy.tabTitle) }] : []),
                     ]}
                   />
                   <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">

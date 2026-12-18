@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { analyze, normalize, applyCorrections, userDictionary, ensureFullLexicon, getLexicon } from '../correction';
 import { downloadBlob } from '../export/bytes';
+import { T, useLanguage, useT } from '../i18n/language';
+import { textCheck as copy, fill, plural, spellNote } from '../content/ocr';
 
 /** Re-render when the personal dictionary changes; its size is the version. */
 function useDictionarySize() {
@@ -48,6 +50,8 @@ function useLexiconSize() {
  * receives the number of open suggestions and clean-ups, for a tab badge.
  */
 export default function CorrectionPanel({ text, darkMode, onApply, embedded = false, onSummary }) {
+  const t = useT();
+  const { lang } = useLanguage();
   const [expandedState, setExpanded] = useState(false);
   const expanded = embedded || expandedState;
   const [dismissed, setDismissed] = useState(() => new Set());
@@ -99,16 +103,16 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
         type="button"
         onClick={() => setExpanded(!expandedState)}
         disabled={embedded}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left disabled:cursor-default"
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-start disabled:cursor-default"
       >
         <span className={`text-sm flex items-center gap-2 ${textClass}`}>
           <SpellCheck className="w-4 h-4 text-indigo-400" />
-          <span className="font-medium">Text check</span>
+          <T v={copy.title} className="font-medium" />
           <span className={`text-xs ${mutedClass}`}>
-            {normalizationCount > 0 && `${normalizationCount} cleanup${normalizationCount === 1 ? '' : 's'}`}
+            {normalizationCount > 0 && fill(t(copy.cleanups), { n: normalizationCount, cleanups: plural(normalizationCount, 'cleanup') })}
             {normalizationCount > 0 && visibleIssues.length > 0 && ' · '}
-            {visibleIssues.length > 0 && `${visibleIssues.length} suggestion${visibleIssues.length === 1 ? '' : 's'}`}
-            {!hasAnything && 'No issues found'}
+            {visibleIssues.length > 0 && fill(t(copy.suggestions), { n: visibleIssues.length, suggestions: plural(visibleIssues.length, 'suggestion') })}
+            {!hasAnything && t(copy.noIssues)}
           </span>
         </span>
         {!embedded && (expanded ? <ChevronUp className={`w-4 h-4 ${mutedClass}`} /> : <ChevronDown className={`w-4 h-4 ${mutedClass}`} />)}
@@ -123,7 +127,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
             <div className={`rounded-lg p-3 ${darkMode ? 'bg-white/5' : 'bg-white border border-slate-200'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className={`text-xs ${mutedClass} space-y-1`}>
-                  <p className={`font-medium ${textClass}`}>Encoding cleanup</p>
+                  <T v={copy.encoding} as="p" className={`font-medium ${textClass}`} />
                   <ul className="space-y-0.5">
                     {analysis.normalizations.map((change, i) => (
                       <li key={i}>
@@ -133,7 +137,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                         {change.from && ' → '}
                         {change.to && <code className="px-1 rounded bg-black/20">{change.to}</code>}
                         {change.from ? ' · ' : ''}
-                        {change.note} ({change.count})
+                        {spellNote(change.note, lang)} ({change.count})
                       </li>
                     ))}
                   </ul>
@@ -142,12 +146,10 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                   onClick={() => onApply(normalize(analysis.text))}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
                 >
-                  Apply all
+                  <T v={copy.applyAll} />
                 </button>
               </div>
-              <p className={`mt-2 text-[11px] ${mutedClass} opacity-70`}>
-                These are safe: each is the same letter in a different encoding, so nothing can be lost.
-              </p>
+              <T v={copy.encodingSafe} as="p" className={`mt-2 text-[11px] ${mutedClass} opacity-70`} />
             </div>
           )}
 
@@ -155,10 +157,9 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
           {visibleIssues.length > 0 && (
             <div className="space-y-2">
               <p className={`text-xs font-medium ${textClass}`}>
-                Suggestions
-                <span className={`ml-2 font-normal ${mutedClass}`}>
-                  Review each one — these are guesses, not corrections.
-                  {' '}Checked against {lexiconSize.toLocaleString()} words.
+                <T v={copy.suggestionsHeading} />
+                <span className={`ms-2 font-normal ${mutedClass}`}>
+                  {fill(t(copy.review), { n: lexiconSize.toLocaleString() })}
                 </span>
               </p>
 
@@ -175,7 +176,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                         </span>
                       </div>
                       {issue.note && (
-                        <p className={`mt-1 text-[11px] ${mutedClass}`}>{issue.note}</p>
+                        <p className={`mt-1 text-[11px] ${mutedClass}`}>{spellNote(issue.note, lang)}</p>
                       )}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -183,7 +184,8 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                         <button
                           onClick={() => acceptAsWord(issue)}
                           className={`p-1.5 rounded-lg ${mutedClass} hover:text-green-400`}
-                          title="This word is correct — add it to my dictionary"
+                          title={t(copy.addWord)}
+                          aria-label={t(copy.addWord)}
                         >
                           <BookPlus className="w-3.5 h-3.5" />
                         </button>
@@ -191,7 +193,8 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                       <button
                         onClick={() => dismiss(issue)}
                         className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
-                        title="Ignore"
+                        title={t(copy.ignore)}
+                        aria-label={t(copy.ignore)}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -203,7 +206,7 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                       <button
                         key={suggestion.text}
                         onClick={() => applyOne(issue, suggestion)}
-                        title={suggestion.reason ? `Likely confused: ${suggestion.reason}` : undefined}
+                        title={suggestion.reason ? fill(t(copy.confused), { reason: spellNote(suggestion.reason, lang) }) : undefined}
                         className={`px-2.5 py-1.5 rounded-lg text-sm border flex items-center gap-2 transition-all ${chipClass} ${textClass}`}
                       >
                         <Check className="w-3 h-3 text-green-500" />
@@ -219,16 +222,13 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
 
               {visibleIssues.length > 30 && (
                 <p className={`text-xs ${mutedClass}`}>
-                  …and {visibleIssues.length - 30} more. Fix these first and re-check.
+                  {fill(t(copy.more), { n: visibleIssues.length - 30 })}
                 </p>
               )}
             </div>
           )}
 
-          <p className={`text-[11px] ${mutedClass} opacity-70`}>
-            The bundled Uyghur word list is a small starter set, so a word being flagged
-            does not mean it is wrong. Nothing changes unless you choose it.
-          </p>
+          <T v={copy.starterNote} as="p" className={`text-[11px] ${mutedClass} opacity-70`} />
 
           {/* Personal dictionary: what has been learned, and the controls to
               inspect or forget it. Words only, kept in this browser. */}
@@ -238,9 +238,9 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
             <span className={`flex items-center gap-2 ${mutedClass}`}>
               <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
               <span>
-                <span className="uyghur-text">شەخسىي لۇغەت</span>
+                <T v={copy.dictionary} />
                 {' · '}
-                {dictionarySize} learned word{dictionarySize === 1 ? '' : 's'}
+                {fill(t(copy.learned), { n: dictionarySize, words: plural(dictionarySize, 'word') })}
               </span>
             </span>
             {dictionarySize > 0 && (
@@ -248,16 +248,18 @@ export default function CorrectionPanel({ text, darkMode, onApply, embedded = fa
                 <button
                   onClick={() => downloadBlob(userDictionary.export(), 'uyghur-ocr-dictionary.txt', 'text/plain;charset=utf-8')}
                   className={`p-1.5 rounded-lg ${mutedClass} hover:text-indigo-400`}
-                  title="Download my dictionary (one word per line)"
+                  title={t(copy.download)}
+                  aria-label={t(copy.download)}
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => {
-                    if (window.confirm('Forget every learned word?')) userDictionary.clear();
+                    if (window.confirm(t(copy.forgetConfirm))) userDictionary.clear();
                   }}
                   className={`p-1.5 rounded-lg ${mutedClass} hover:text-red-400`}
-                  title="Forget all learned words"
+                  title={t(copy.forget)}
+                  aria-label={t(copy.forget)}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

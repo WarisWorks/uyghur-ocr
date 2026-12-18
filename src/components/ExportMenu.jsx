@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, FileDown, FileType, Hash, Database, Loader2 } from 'lucide-react';
+import { useLanguage, useT } from '../i18n/language';
+import { exportMenu as copy, fill } from '../content/ocr';
 
 /**
  * Download menu: plain text, Word, Markdown, searchable PDF, and training data,
@@ -13,6 +15,8 @@ export default function ExportMenu({
   darkMode, onText, onDocx, onMarkdown, onPdf, onGroundTruth, canGroundTruth, pageCount,
   onFormattedText, formattedLabel,
 }) {
+  const t = useT();
+  const { lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(null);
   const ref = useRef(null);
@@ -45,8 +49,8 @@ export default function ExportMenu({
     {
       id: 'txt',
       icon: FileText,
-      label: 'Text (.txt)',
-      hint: pageCount > 1 ? `All ${pageCount} pages` : 'Plain UTF-8 text',
+      label: t(copy.text),
+      hint: pageCount > 1 ? fill(t(copy.textAll), { n: pageCount }) : t(copy.textPlain),
       action: onText,
     },
     // The reading copy, offered only while one is shown, and named as such so
@@ -54,36 +58,36 @@ export default function ExportMenu({
     ...(onFormattedText ? [{
       id: 'formatted-txt',
       icon: FileText,
-      label: 'Formatted text (.txt)',
-      hint: `Reading copy of this page · ${formattedLabel}`,
+      label: t(copy.formatted),
+      hint: fill(t(copy.formattedHint), { mode: t(formattedLabel) }),
       action: onFormattedText,
     }] : []),
     {
       id: 'docx',
       icon: FileType,
-      label: 'Word (.docx)',
-      hint: 'Headings, paragraphs and tables kept',
+      label: t(copy.docx),
+      hint: t(copy.docxHint),
       action: onDocx,
     },
     {
       id: 'md',
       icon: Hash,
-      label: 'Markdown (.md)',
-      hint: 'Structured text with tables',
+      label: t(copy.md),
+      hint: t(copy.mdHint),
       action: onMarkdown,
     },
     {
       id: 'pdf',
       icon: FileDown,
-      label: 'Searchable PDF',
-      hint: 'Page images with a hidden text layer',
+      label: t(copy.pdf),
+      hint: t(copy.pdfHint),
       action: onPdf,
     },
     {
       id: 'gt',
       icon: Database,
-      label: 'Training data (.zip)',
-      hint: canGroundTruth ? 'Line images + .gt.txt for tesstrain' : 'Run OCR first — needs word boxes',
+      label: t(copy.gt),
+      hint: canGroundTruth ? t(copy.gtHint) : t(copy.gtNeedsOcr),
       action: onGroundTruth,
       disabled: !canGroundTruth,
     },
@@ -96,7 +100,8 @@ export default function ExportMenu({
       <button
         onClick={() => setOpen(!open)}
         className={`p-2.5 rounded-xl transition-all ${open ? 'bg-indigo-500 text-white' : buttonClass}`}
-        title="Download"
+        title={t(copy.download)}
+        aria-label={t(copy.download)}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -109,7 +114,6 @@ export default function ExportMenu({
           className={`absolute z-30 mt-2 right-0 rtl:right-auto rtl:left-0 w-64 rounded-xl border p-1.5 shadow-2xl ${
             darkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-200'
           }`}
-          dir="ltr"
         >
           {items.map(({ id, icon: Icon, label, hint, action, disabled }) => (
             <button
@@ -117,7 +121,7 @@ export default function ExportMenu({
               role="menuitem"
               disabled={disabled || busy !== null}
               onClick={() => run(id, action)}
-              className={`w-full flex items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-all disabled:opacity-50 ${
+              className={`w-full flex items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-all disabled:opacity-50 ${
                 darkMode ? 'hover:bg-white/5' : 'hover:bg-slate-50'
               }`}
             >
@@ -125,8 +129,8 @@ export default function ExportMenu({
                 ? <Loader2 className="w-4 h-4 mt-0.5 animate-spin text-indigo-400 shrink-0" />
                 : <Icon className="w-4 h-4 mt-0.5 text-indigo-400 shrink-0" />}
               <span className="min-w-0">
-                <span className={`block text-sm ${darkMode ? 'text-white' : 'text-slate-800'}`}>{label}</span>
-                <span className={`block text-[11px] ${darkMode ? 'text-gray-500' : 'text-slate-500'}`}>{hint}</span>
+                <span lang={lang} className={`block text-sm ${lang === 'ug' ? 'uyghur-text' : ''} ${darkMode ? 'text-white' : 'text-slate-800'}`}>{label}</span>
+                <span lang={lang} className={`block text-[11px] ${darkMode ? 'text-gray-500' : 'text-slate-500'}`}>{hint}</span>
               </span>
             </button>
           ))}
