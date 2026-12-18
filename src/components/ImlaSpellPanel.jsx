@@ -188,7 +188,7 @@ export function useImlaSpellCheck({ pages, activePage, onApplyToPage }) {
  * given, shows a button that switches between the two layouts.
  */
 export default function ImlaSpellPanel({
-  check, pages, activePage, darkMode, disabled = false, onGoToPage, sideBySide = false, onToggleLayout,
+  check, pages, activePage, darkMode, disabled = false, onGoToPage, sideBySide = false, onToggleLayout, className = '', prominent = false,
 }) {
   const {
     isMultiPage, scope, setScope, effectiveScope, status, progress, error, shown, setShown,
@@ -228,7 +228,7 @@ export default function ImlaSpellPanel({
     <div
       className={`rounded-xl border ${darkMode ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'} ${
         sideBySide ? 'flex flex-col lg:max-h-[calc(100vh-2rem)]' : 'mb-4'
-      }`}
+      } ${className}`}
       data-testid="imla-panel"
       data-layout={sideBySide ? 'side-by-side' : 'stacked'}
     >
@@ -287,7 +287,9 @@ export default function ImlaSpellPanel({
               type="button"
               onClick={runCheck}
               disabled={disabled || !hasText}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`rounded-lg font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+                prominent && !hasResults ? 'min-h-11 px-5 py-2.5 text-sm shadow-lg shadow-emerald-600/25' : 'px-3 py-1.5 text-xs'
+              }`}
             >
               {hasResults ? <RefreshCw className="w-3.5 h-3.5" /> : <SpellCheck className="w-3.5 h-3.5" />}
               <span lang="ug">{hasResults ? 'قايتا تەكشۈرۈش' : 'ئىملا تەكشۈرۈش'}</span>
