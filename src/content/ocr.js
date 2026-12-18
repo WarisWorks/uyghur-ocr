@@ -28,3 +28,19 @@ export const sourceBar = {
   allPages: { ug: 'بارلىق بەتلەر', en: 'All pages' },
   thisPage: { ug: 'بۇ بەت', en: 'This page' },
 };
+
+/** The keyboard shortcuts dialog. */
+export const shortcuts = {
+  title: { ug: 'قىسقا كۇنۇپكىلار', en: 'Keyboard shortcuts' },
+  close: { ug: 'يېپىش', en: 'Close' },
+  items: [
+    { key: 'Ctrl + V', ug: 'رەسىمنى چاپلاش', en: 'Paste an image from the clipboard' },
+    { key: 'Ctrl + Enter', ug: 'تېكىست ئېلىش (OCR)', en: 'Read the page (OCR)' },
+    { key: 'Ctrl + C', ug: 'تېكىستنى كۆچۈرۈش', en: 'Copy the extracted text' },
+    { key: 'Ctrl + S', ug: 'تېكىست ھۆججىتىنى چۈشۈرۈش', en: 'Download the text file' },
+    { key: 'Ctrl + Z  /  Ctrl + Y', ug: 'ئەمەلدىن قالدۇرۇش / قايتا ئىشلىتىش', en: 'Undo / redo a change (outside the text box)' },
+    { key: '[  /  ]', ug: 'ئالدىنقى / كېيىنكى بەت', en: 'Previous / next page' },
+    { key: '?', ug: 'قىسقا كۇنۇپكىلارنى كۆرسىتىش', en: 'Show the shortcuts' },
+    { key: 'Esc', ug: 'كۆزنەكنى يېپىش', en: 'Close dialogs' },
+  ],
+};

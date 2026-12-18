@@ -46,6 +46,7 @@ import ExportMenu from '../components/ExportMenu';
 import { consumeShareParam, takeSharedFiles } from '../pwa/share';
 import { takePendingFiles } from '../routing/handoff';
 import { createProgressTracker } from '../ocr/progress';
+import { rotateDataUrl, normalizeAngle } from '../utils/rotateImage';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { ocrPage as ocrPageCopy } from '../content/landing';
 
@@ -262,6 +263,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // document once chosen; the other views are not.
   const [docTab, setDocTab] = useState(preferredDocView);
   const [compareZoom, setCompareZoom] = useState(false);
+  // Compare shows the page turned as set in Image Tools (the OCR reads it
+  // turned too). A rotated copy, made after the slider settles.
+  const [rotatedCompare, setRotatedCompare] = useState(null);
   const chooseDocTab = (id) => {
     setShowBoxEditor(false);
     setDocTab(id);
@@ -289,6 +293,22 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     setEditHistory((prev) => ({ ...prev, [page.id]: step.history }));
     patchPage(activePage, { text: step.snapshot.text, doc: step.snapshot.doc ?? null });
   }, [page, activePage, patchPage, editHistory]);
+  const compareRotation = normalizeAngle(imageAdjustments.rotation);
+  const compareSource = pages[activePage]?.image ?? null;
+  useEffect(() => {
+    if (docTab !== 'compare' || !compareSource || compareRotation === 0) {
+      setRotatedCompare(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      rotateDataUrl(compareSource, compareRotation)
+        .then((url) => { if (!cancelled) setRotatedCompare({ source: compareSource, angle: compareRotation, url }); })
+        .catch(() => { if (!cancelled) setRotatedCompare(null); });
+    }, 150);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [docTab, compareSource, compareRotation]);
+
   // Whether the page's text differs from what was recognised.
   const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
 
@@ -1451,8 +1471,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       >
         {image ? (
           <img
-            src={showPreprocessedPreview && preprocessInfo ? preprocessInfo.dataUrl : image}
+            src={showPreprocessedPreview && preprocessInfo
+              ? preprocessInfo.dataUrl
+              : (rotatedCompare && rotatedCompare.source === image && rotatedCompare.angle === compareRotation ? rotatedCompare.url : image)}
             alt={`Original page${isMultiPage ? ` ${activePage + 1}` : ''}`}
+            data-rotation={showPreprocessedPreview && preprocessInfo ? 'processed' : (rotatedCompare?.angle ?? 0)}
             onClick={() => setCompareZoom(!compareZoom)}
             className={`block ${compareZoom ? 'w-[200%] max-w-none cursor-zoom-out' : 'w-full cursor-zoom-in'}`}
             style={showPreprocessedPreview && preprocessInfo ? undefined : {
