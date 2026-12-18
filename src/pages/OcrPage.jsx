@@ -6,10 +6,10 @@ import {
   MessageCircle, Send, RotateCcw, Contrast, ScanText,
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
-  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut,
+  Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
-import { docTabs, toolTabs, sourceBar, flaggedLegend } from '@/content/ocr';
+import { docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy } from '@/content/ocr';
 import { motion } from 'motion/react';
 import { convertScript, scriptOf } from '../utils/scriptConverter';
 import { preprocessImage, downscaleToDataUrl, PRESET_LABELS, PRESETS } from '../preprocess';
@@ -193,6 +193,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
 
   // Preprocessing + segmentation controls
   const [preprocessPreset, setPreprocessPreset] = useState('auto');
+  // Find a page photographed at an angle and correct its perspective.
+  const [straightenPage, setStraightenPage] = useState(true);
   const [segmentationMode, setSegmentationMode] = useState('auto');
   const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
 
@@ -687,6 +689,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         try {
           const prepared = await preprocessImage(source, {
             preset: preprocessPreset,
+            straighten: straightenPage,
             adjustments: imageAdjustments,
             // Retrying means the first attempt exhausted memory, so cap harder.
             maxEdge: attempt > 0 ? 1600 : (isMobile() ? 2000 : 2600),
@@ -697,6 +700,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
             preset: prepared.preset,
             steps: prepared.steps,
             skewAngle: prepared.skewAngle,
+            straightened: prepared.straightened,
             dataUrl: prepared.dataUrl,
             width: prepared.width,
             height: prepared.height,
@@ -1284,6 +1288,38 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       </div>
                     </div>
 
+                    {/* Straighten a photographed page */}
+                    <div>
+                      <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <Crop className="w-4 h-4" aria-hidden="true" />
+                        <span className="uyghur-text">{straightenCopy.label.ug}</span>
+                        <span>{straightenCopy.label.en}</span>
+                        <span className="text-xs opacity-60">{straightenCopy.hint.en}</span>
+                      </label>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={straightenCopy.label.en}>
+                        {[true, false].map((value) => (
+                          <button
+                            key={String(value)}
+                            type="button"
+                            onClick={() => setStraightenPage(value)}
+                            aria-pressed={straightenPage === value}
+                            data-straighten={value ? 'on' : 'off'}
+                            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                              straightenPage === value
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-white/20'
+                                : darkMode
+                                  ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
+                                  : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
+                          >
+                            {straightenPage === value && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                            <span className="uyghur-text">{(value ? straightenCopy.on : straightenCopy.off).ug}</span>
+                            <span>{(value ? straightenCopy.on : straightenCopy.off).en}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     {/* Page segmentation mode */}
                     <div>
                       <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
@@ -1442,6 +1478,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                       <span className="flex items-center gap-2">
                         <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
                         Enhanced as <strong className="font-semibold">{PRESET_LABELS[preprocessInfo.preset]?.label ?? preprocessInfo.preset}</strong>
+                        {preprocessInfo.straightened && (
+                          <span data-testid="straightened-note"> · <span className="uyghur-text">{straightenCopy.done.ug}</span> {straightenCopy.done.en}</span>
+                        )}
                         {preprocessInfo.skewAngle !== 0 && (
                           <> · straightened {preprocessInfo.skewAngle.toFixed(1)}°</>
                         )}

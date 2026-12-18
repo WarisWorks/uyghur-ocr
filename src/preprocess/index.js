@@ -12,6 +12,7 @@ import { runPipelineOffThread } from './offthread';
 export { PRESETS, runPipeline, resolvePreset, upscaleFactor } from './pipeline';
 export { analyze } from './analyze';
 export { estimateSkew, deskew } from './deskew';
+export { findPage, warpPerspective, pageAspect } from './perspective';
 export { toRaster, toDataUrl, toBlob, downscaleToDataUrl, getDimensions } from './canvas';
 export { runPipelineOffThread } from './offthread';
 export { createRaster, rasterFromGray, toGrayArray } from './raster';
@@ -48,6 +49,7 @@ export async function preprocessImage(source, options = {}) {
     stats: result.stats,
     skewAngle: result.skewAngle,
     preset: result.preset,
+    straightened: result.straightened ?? null,
     width: result.image.width,
     height: result.image.height,
   };

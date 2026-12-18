@@ -10,6 +10,7 @@
 import { analyze } from './analyze';
 import { removeDotLeaders } from './leaders';
 import { deskew as deskewImage } from './deskew';
+import { findPage, warpPerspective } from './perspective';
 import {
   binarizeGlobal,
   binarizeSauvola,
@@ -71,6 +72,8 @@ export const PRESETS = /** @type {const} */ ([
  * @property {boolean} [denoise]     force on/off, overriding the preset
  * @property {boolean} [binarize]    force on/off, overriding the preset
  * @property {boolean} [upscale]     force on/off, overriding the preset
+ * @property {boolean} [straighten]  find a photographed page and correct its
+ *   perspective (default on, except for the 'screenshot' and 'none' presets)
  * @property {number} [maxEdge]
  */
 
@@ -81,6 +84,8 @@ export const PRESETS = /** @type {const} */ ([
  * @property {import('./analyze').ImageStats} stats
  * @property {number} skewAngle      degrees corrected (0 when none)
  * @property {string} preset         the preset actually resolved and used
+ * @property {number[][]|null} straightened  the page's corners in the input
+ *   (clockwise from top-left) when the page was straightened, else null
  */
 
 /**
@@ -208,13 +213,26 @@ export function runPipeline(input, options = {}) {
     steps.push(`brightness ${brightness}% / contrast ${contrast}% (manual)`);
   }
 
+  // 1b. A page photographed at an angle: cut it out of the photo and correct
+  //     the perspective, before anything is measured, so the statistics below
+  //     describe the page and not the table around it.
+  let straightened = null;
+  if (options.straighten !== false && requestedPreset !== 'none' && requestedPreset !== 'screenshot') {
+    const page = findPage(img);
+    if (page) {
+      img = warpPerspective(img, page.corners, { maxEdge: Math.max(maxEdge, 3000) });
+      straightened = page.corners;
+      steps.push(`straighten page (perspective corrected; the page filled ${Math.round(page.coverage * 100)}% of the photo)`);
+    }
+  }
+
   // 2. Measure, then decide.
   const stats = analyze(img);
   const preset = requestedPreset === 'auto' ? resolvePreset(stats) : requestedPreset;
   steps.push(`preset: ${preset}${requestedPreset === 'auto' ? ' (auto-detected)' : ''}`);
 
   if (preset === 'none') {
-    return { image: img, steps, stats, skewAngle: 0, preset };
+    return { image: img, steps, stats, skewAngle: 0, preset, straightened };
   }
 
   const plan = planFor(preset, stats);
@@ -299,5 +317,5 @@ export function runPipeline(input, options = {}) {
     steps.push(`downscale to ${maxEdge}px max edge`);
   }
 
-  return { image: img, steps, stats, skewAngle, preset };
+  return { image: img, steps, stats, skewAngle, preset, straightened };
 }

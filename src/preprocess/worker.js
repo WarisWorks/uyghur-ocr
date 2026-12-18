@@ -35,6 +35,7 @@ self.onmessage = (event) => {
       stats: result.stats,
       skewAngle: result.skewAngle,
       preset: result.preset,
+      straightened: result.straightened,
     }, [pixels.buffer]);
   } catch (error) {
     self.postMessage({ id, ok: false, error: error?.message ?? String(error) });

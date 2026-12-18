@@ -58,3 +58,15 @@ export const flaggedLegend = {
     en: 'Run the spelling check to also mark misspelled words',
   },
 };
+
+/** Image Tools: straighten a photographed page. */
+export const straighten = {
+  label: { ug: 'بەتنى تۈزلەش', en: 'Straighten page' },
+  hint: {
+    ug: 'يانتۇ تارتىلغان بەتنى تېپىپ تۈز قىلىدۇ',
+    en: 'Finds a page photographed at an angle and flattens it',
+  },
+  on: { ug: 'ئاپتوماتىك', en: 'Auto' },
+  off: { ug: 'تاقاق', en: 'Off' },
+  done: { ug: 'بەت تۈزلەندى', en: 'page straightened' },
+};

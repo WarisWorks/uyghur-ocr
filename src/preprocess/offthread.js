@@ -77,6 +77,7 @@ export async function runPipelineOffThread(raster, options = {}) {
       stats: result.stats,
       skewAngle: result.skewAngle,
       preset: result.preset,
+      straightened: result.straightened ?? null,
       offThread: true,
     };
   } catch {
