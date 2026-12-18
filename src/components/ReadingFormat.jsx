@@ -108,7 +108,7 @@ export function ReadingFormatControl({ mode, onChange, darkMode, pageLabel, onHe
         onChange={onChange}
         labelledBy="reading-format-label"
         darkMode={darkMode}
-        className="md:max-w-md"
+        inline
       />
     </section>
   );

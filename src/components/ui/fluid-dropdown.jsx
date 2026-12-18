@@ -21,6 +21,9 @@ import { ChevronDown, Check } from 'lucide-react';
  * @param {string} [props.labelledBy]         id of the element that names the control
  * @param {boolean} [props.darkMode]
  * @param {string} [props.className]
+ * @param {boolean} [props.inline]  open the list in the page flow, pushing what
+ *   follows down, instead of floating over it. Use it inside a scrolling or
+ *   clipped container, where a floating list would be cut off.
  */
 
 function useClickAway(ref, handler, active) {
@@ -64,7 +67,7 @@ const itemVariants = {
 const spring = { type: 'spring', stiffness: 500, damping: 32, mass: 1 };
 
 export function FluidDropdown({
-  options, value, onChange, labelledBy, darkMode = true, className = '',
+  options, value, onChange, labelledBy, darkMode = true, className = '', inline = false,
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -149,7 +152,7 @@ export function FluidDropdown({
           aria-expanded={isOpen}
           aria-controls={listId}
           aria-labelledby={labelledBy ? `${labelledBy} ${id}-value` : undefined}
-          className={`w-full min-h-12 px-4 py-2.5 rounded-xl border text-sm font-medium flex items-center justify-between gap-3 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${triggerClass}`}
+          className={`w-full min-h-14 px-4 py-3 rounded-xl border text-base font-medium flex items-center justify-between gap-3 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${triggerClass}`}
         >
           <span id={`${id}-value`} className="flex items-center gap-3 min-w-0 text-start">
             <span style={{ color: selected?.color }} className="flex">
@@ -172,8 +175,10 @@ export function FluidDropdown({
             <motion.div
               initial={{ opacity: 1, height: 0 }}
               animate={{ opacity: 1, height: 'auto', transition: spring }}
-              exit={{ opacity: 0, height: 0, transition: spring }}
-              className="absolute inset-x-0 top-full mt-2 z-50 overflow-hidden"
+              // Close quickly, and ignore clicks while closing, so a choice
+              // feels immediate and the old list cannot be clicked again.
+              exit={{ opacity: 0, height: 0, pointerEvents: 'none', transition: { duration: 0.15, ease: 'easeOut' } }}
+              className={inline ? 'relative mt-2 overflow-hidden' : 'absolute inset-x-0 top-full mt-2 z-50 overflow-hidden'}
             >
               <motion.div
                 className={`w-full border p-1 shadow-xl shadow-black/20 ${panelClass}`}
@@ -208,7 +213,7 @@ export function FluidDropdown({
                           onClick={() => choose(option.id)}
                           onMouseEnter={() => setHoveredId(option.id)}
                           onMouseLeave={() => setHoveredId(null)}
-                          className={`relative flex items-start gap-3 px-3 py-2.5 rounded-lg cursor-pointer select-none transition-colors duration-150 ${
+                          className={`relative flex items-start gap-3 px-3 py-3 rounded-lg cursor-pointer select-none transition-colors duration-150 ${
                             isLit || isSelected ? (darkMode ? 'text-neutral-100' : 'text-slate-900') : mutedClass
                           }`}
                         >
