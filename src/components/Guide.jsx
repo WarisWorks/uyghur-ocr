@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   X, Upload, SlidersHorizontal, ScanText, PencilLine, SpellCheck, BookOpenText, Languages, FileDown,
   Sparkles, WifiOff, Lightbulb, ScanLine, Wand2, Newspaper, Feather, Undo, Redo, Undo2, ImagePlus,
-  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe,
+  Camera, FileText, Keyboard, History, ArrowRight, Crop, Columns2, Highlighter, Eye, Zap, BookPlus, Globe, Search,
 } from 'lucide-react';
 import { T, useT } from '../i18n/language';
 
@@ -111,6 +111,7 @@ const SECTIONS = [
     en: 'Edit',
     items: [
       { icon: PencilLine, ug: '«تېكىست» بەتكۈچىدە تېكىستنى چېكىپ، خۇددى خاتىرە دەپتىرىدەك بىۋاسىتە يېزىڭ.', en: 'On the Text tab, click the text and type, like any text editor.' },
+      { icon: Search, ug: '«ئىزدەش» (Ctrl+F): بىر سۆزنى ھەممە بەتتىن تېپىپ، بىراقلا ئالماشتۇرالايسىز. «پۈتۈن سۆز» پەقەت ئايرىم سۆزنى تاپىدۇ.', en: 'Find (Ctrl+F) finds a word on every page and replaces it in one go. Whole word skips longer words that contain it.' },
       { icon: Undo, ug: '«ئەمەلدىن قالدۇرۇش» ئاخىرقى ئۆزگەرتىشنى بىكار قىلىدۇ؛ «قايتا ئىشلىتىش» ئۇنى قايتۇرىدۇ.', en: 'Undo takes back the last change; Redo brings it back.' },
       { icon: ScanText, ug: '«رەسىم ئۈستىدە تۈزىتىش»: ھەر بىر سۆز رەسىمدىكى ئورنى بىلەن كۆرسىتىلىدۇ؛ ئىشەنچسىز سۆزلەر رەڭلىك.', en: 'Fix on image shows every word on the page; doubtful words are highlighted.' },
       { icon: Undo2, ug: '«ئەسلى نەتىجىگە قايتۇرۇش» بارلىق تۈزىتىشنى ئۆچۈرۈپ، تونۇلغان تېكىستنى قايتۇرىدۇ.', en: 'Restore discards your edits and brings back the recognised text.' },

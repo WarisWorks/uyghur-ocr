@@ -38,6 +38,7 @@ export const shortcuts = {
     { key: 'Ctrl + Enter', ug: 'تېكىست ئېلىش (OCR)', en: 'Read the page (OCR)' },
     { key: 'Ctrl + C', ug: 'تېكىستنى كۆچۈرۈش', en: 'Copy the extracted text' },
     { key: 'Ctrl + S', ug: 'تېكىست ھۆججىتىنى چۈشۈرۈش', en: 'Download the text file' },
+    { key: 'Ctrl + F', ug: 'تېكىستتىن ئىزدەش ۋە ئالماشتۇرۇش', en: 'Find and replace in the text' },
     { key: 'Ctrl + Z  /  Ctrl + Y', ug: 'ئەمەلدىن قالدۇرۇش / قايتا ئىشلىتىش', en: 'Undo / redo a change (outside the text box)' },
     { key: '[  /  ]', ug: 'ئالدىنقى / كېيىنكى بەت', en: 'Previous / next page' },
     { key: '?', ug: 'قىسقا كۇنۇپكىلارنى كۆرسىتىش', en: 'Show the shortcuts' },
@@ -391,3 +392,30 @@ export const aiCopy = {
 export function plural(n, word, many = `${word}s`) {
   return n === 1 ? word : many;
 }
+
+/** Find and replace. */
+export const findCopy = {
+  tab: { ug: 'ئىزدەش', en: 'Find' },
+  tabTitle: { ug: 'تېكىستتىن ئىزدەش ۋە ئالماشتۇرۇش (Ctrl+F)', en: 'Find and replace in the text (Ctrl+F)' },
+  find: { ug: 'ئىزدەيدىغان سۆز', en: 'Find' },
+  replaceWith: { ug: 'بۇنىڭغا ئالماشتۇرۇش', en: 'Replace with' },
+  matchCase: { ug: 'چوڭ-كىچىك ھەرپنى پەرقلەندۈرۈش', en: 'Match case' },
+  matchCaseHint: { ug: 'لاتىن ۋە كىرىل يېزىقى ئۈچۈن', en: 'For Latin and Cyrillic script' },
+  wholeWord: { ug: 'پۈتۈن سۆز', en: 'Whole word' },
+  scope: { ug: 'ئىزدەش دائىرىسى', en: 'Where to look' },
+  allPages: { ug: 'بارلىق {n} بەت', en: 'All {n} pages' },
+  thisPage: { ug: 'بۇ بەت', en: 'This page' },
+  none: { ug: 'تېپىلمىدى', en: 'Not found' },
+  count: { ug: '{n} تېپىلدى', en: '{n} found' },
+  countPages: { ug: '{n} تېپىلدى، {p} بەتتە', en: '{n} found on {p} pages' },
+  position: { ug: '{i} / {n}', en: '{i} of {n}' },
+  prev: { ug: 'ئالدىنقىسى', en: 'Previous' },
+  next: { ug: 'كېيىنكىسى', en: 'Next' },
+  replace: { ug: 'ئالماشتۇرۇش', en: 'Replace' },
+  replaceAll: { ug: 'ھەممىسىنى ئالماشتۇرۇش', en: 'Replace all' },
+  replaced: { ug: '{n} يەردە ئالماشتۇرۇلدى. «ئەمەلدىن قالدۇرۇش» بىلەن قايتۇرغىلى بولىدۇ.', en: 'Replaced {n}. Undo brings it back.' },
+  hint: {
+    ug: 'OCR تېكىستىدىن ئىزدەيدۇ. بىر خاتالىق كۆپ بەتتە تەكرارلانسا، ھەممىسىنى بىراقلا تۈزىتىڭ.',
+    en: 'Searches the OCR text. When the same mistake repeats on many pages, fix it everywhere at once.',
+  },
+};

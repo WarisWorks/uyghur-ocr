@@ -7,12 +7,13 @@ import {
   Wand2, SlidersHorizontal, Sparkle, AlertTriangle,
   ChevronLeft, ChevronRight, FileUp, FileDown, PencilLine, Undo2, Undo, Redo, CircleHelp,
   Image as ImageIcon, Check, SpellCheck, Zap, BookOpenText, Columns2, ZoomIn, ZoomOut, Crop, SquareDashedMousePointer,
+  Search,
 } from 'lucide-react';
 import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
-  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { motion } from 'motion/react';
@@ -38,6 +39,7 @@ import {
 } from '../storage/history';
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
+import FindReplacePanel from '../components/FindReplacePanel';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from '../components/ReadingFormat';
@@ -337,6 +339,33 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   // The view on screen: Flagged falls back to the text once nothing is
   // flagged (the chosen tab is kept, so it returns with new marks).
   const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
+  /** Changes when Ctrl+F asks the Find panel for its search box. */
+  const [findFocus, setFindFocus] = useState(0);
+  const pageTexts = useMemo(() => pages.map((p) => p.text ?? ''), [pages]);
+  /**
+   * A find match: show its page, the editable text (not a reading copy or the
+   * word editor), and the match selected in it.
+   */
+  const goToMatch = ({ page: index, start, end }) => {
+    const target = pagesRef.current[index];
+    if (!target) return;
+    setShowBoxEditor(false);
+    setActivePage(index);
+    setReading((prev) => (prev[target.id]?.mode && prev[target.id].mode !== 'original'
+      ? { ...prev, [target.id]: { ...prev[target.id], mode: 'original' } }
+      : prev));
+    setDocTab((tab) => (tab === 'compare' ? tab : 'edit'));
+    setTimeout(() => {
+      const box = textAreaRef.current;
+      if (!box) return;
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(start, end);
+      box.blur();
+      box.focus();
+    }, 60);
+  };
+  const findCaret = () => ({ page: activePage, at: textAreaRef.current?.selectionStart ?? 0 });
+
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
     setDocTab('edit');
@@ -929,6 +958,11 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         e.preventDefault();
         handlers.downloadText();
       }
+      // Ctrl/Cmd + F: find in the recognised text, once there is some.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && handlers.openFind) {
+        e.preventDefault();
+        handlers.openFind();
+      }
       // Ctrl/Cmd + Z / Shift+Z / Y: the page's edit history, outside the text
       // box (inside it the browser's own undo handles typing).
       const inField = ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
@@ -1019,6 +1053,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   useEffect(() => {
     shortcutHandlersRef.current = {
       processImage, copyToClipboard, downloadText, undoEdit: () => stepEdit(-1), redoEdit: () => stepEdit(1),
+      openFind: pagesRef.current.some((p) => p.text?.trim())
+        ? () => { setToolTab('find'); setFindFocus((n) => n + 1); }
+        : null,
     };
   });
 
@@ -2293,6 +2330,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         badge: quickCount || null,
                         title: t(textCheckCopy.tabTitle),
                       },
+                      { id: 'find', icon: Search, ...findCopy.tab, title: t(findCopy.tabTitle) },
                       { id: 'format', icon: BookOpenText, ...toolTabs.format, badge: readingMode !== 'original' ? '✓' : null, badgeTone: 'green' },
                       ...(aiAvailability?.available ? [{ id: 'ai', icon: Sparkle, ...toolTabs.ai, title: t(aiCopy.tabTitle) }] : []),
                     ]}
@@ -2317,6 +2355,17 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         onApply={(value) => setText(value, 'check')}
                         embedded
                         onSummary={setQuickCount}
+                      />
+                    </div>
+                    <div id="tools-panel-find" role="tabpanel" aria-labelledby="tools-tab-find" hidden={toolTab !== 'find'}>
+                      <FindReplacePanel
+                        texts={pageTexts}
+                        activePage={activePage}
+                        darkMode={darkMode}
+                        onGoTo={goToMatch}
+                        onReplaceInPage={setPageText}
+                        getCaret={findCaret}
+                        focusSignal={findFocus}
                       />
                     </div>
                     <div id="tools-panel-format" role="tabpanel" aria-labelledby="tools-tab-format" hidden={toolTab !== 'format'}>
