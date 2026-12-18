@@ -10,10 +10,12 @@ export default function ShortcutsModal({ darkMode, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
-        className={`w-full max-w-lg rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
+        // Never taller than the screen: the title and close button stay in
+        // place and the list scrolls (the bilingual rows wrap on phones).
+        className={`w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl p-6 ${darkMode ? 'bg-slate-900 border border-white/10' : 'bg-white border border-slate-200'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 shrink-0">
           <h2 id="shortcuts-title" className={`text-lg font-semibold flex items-center gap-2 ${textClass(darkMode)}`}>
             <Keyboard className="w-5 h-5 text-indigo-400" aria-hidden="true" />
             <span lang="ug" className="uyghur-text">{shortcuts.title.ug}</span>
@@ -28,7 +30,7 @@ export default function ShortcutsModal({ darkMode, onClose }) {
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
-        <ul className="space-y-1">
+        <ul className="space-y-1 min-h-0 overflow-y-auto overscroll-contain -me-2 pe-2" data-testid="shortcuts-list">
           {shortcuts.items.map(({ key, ug, en }) => (
             <li key={key} className={`flex items-center justify-between gap-4 py-2 border-b ${darkMode ? 'border-white/5' : 'border-slate-100'}`}>
               <span className="flex flex-col leading-tight min-w-0">
