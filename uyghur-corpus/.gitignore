@@ -1,0 +1,5 @@
+# Your real source list (paths, private sites) and everything generated from it.
+sources.yaml
+corpus/
+__pycache__/
+.pytest_cache/
