@@ -88,6 +88,7 @@ Configuration is optional and described in [.env.example](.env.example):
 | `src/utils/scriptConverter.js` | UEY / ULY / USY conversion |
 | `api/` | Serverless functions: the optional AI fallback and the share target |
 | `bench/` | Accuracy benchmark and held-out test text |
+| `uyghur-corpus/` | Shared Uyghur text corpus: import, clean, de-duplicate and report, then build the word list (Python) |
 
 The app is React and Vite, deployed on Vercel.
 

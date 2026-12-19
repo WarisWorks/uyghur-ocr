@@ -13,7 +13,7 @@ import { TabBar } from '@/components/ui/tab-bar';
 import {
   docTabs, toolTabs, sourceBar, flaggedLegend, straighten as straightenCopy, area as areaCopy,
   ui, presetNames, presetHints, layoutNames, layoutHints, fill,
-  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy, scannerCopy,
+  readingModeNames, imla as imlaCopy, textCheck as textCheckCopy, aiCopy, findCopy, lineLinkCopy, jobsCopy, scannerCopy, autocorrectCopy,
 } from '@/content/ocr';
 import { T, useT, useLanguage } from '@/i18n/language';
 import { useGlide } from '@/components/ui/useGlide';
@@ -42,6 +42,8 @@ import { listJobs, loadJob, saveJob, removeJob, worthSaving } from '../storage/j
 import FileUpload from '../components/FileUpload';
 import CorrectionPanel from '../components/CorrectionPanel';
 import { splitLines, lineAt, linkLines, textLineFor } from '../editing/lineLink';
+import { autocorrectText, warmAutocorrect } from '../autocorrect/client';
+import { autocorrectSpans } from '../autocorrect/spans';
 import ImlaSpellPanel, { useImlaSpellCheck } from '../components/ImlaSpellPanel';
 import ExtractedTextView from '../components/ExtractedTextView';
 import { ReadingFormatControl, ReadingPreview } from '../components/ReadingFormat';
@@ -226,6 +228,15 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const [preprocessPreset, setPreprocessPreset] = useState('auto');
   // Find a page photographed at an angle and correct its perspective.
   const [straightenPage, setStraightenPage] = useState(true);
+  // Fix OCR slips with the word list. Off until a test on real scans shows it
+  // helps (see scripts/eval-autocorrect.mjs); the choice is remembered.
+  const [autoCorrect, setAutoCorrectState] = useState(() => {
+    try { return localStorage.getItem('ocr.autocorrect') === '1'; } catch { return false; }
+  });
+  const setAutoCorrect = (on) => {
+    setAutoCorrectState(on);
+    try { localStorage.setItem('ocr.autocorrect', on ? '1' : '0'); } catch { /* not remembered */ }
+  };
   const [segmentationMode, setSegmentationMode] = useState('auto');
   const [showPreprocessedPreview, setShowPreprocessedPreview] = useState(false);
 
@@ -283,7 +294,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const setText = useCallback((value, kind = 'edit', extra = {}) => {
     if (!page) return;
     if (value === page.text && !('doc' in extra)) return;
-    const before = { text: page.text ?? '', doc: page.doc ?? null };
+    // The automatic corrections' marks go with the text, so Undo brings back
+    // a correction's mark along with its word.
+    const before = { text: page.text ?? '', doc: page.doc ?? null, autocorrect: page.autocorrect ?? null };
     setEditHistory((prev) => ({ ...prev, [page.id]: recordEdit(prev[page.id], before, { kind }) }));
     patchPage(activePage, { text: value, ...extra });
   }, [page, activePage, patchPage]);
@@ -296,7 +309,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const setPageText = useCallback((index, value) => {
     const target = pagesRef.current[index];
     if (!target || value === target.text) return;
-    const before = { text: target.text ?? '', doc: target.doc ?? null };
+    const before = { text: target.text ?? '', doc: target.doc ?? null, autocorrect: target.autocorrect ?? null };
     setEditHistory((prev) => ({ ...prev, [target.id]: recordEdit(prev[target.id], before, { kind: 'check' }) }));
     patchPage(index, { text: value });
   }, [patchPage]);
@@ -338,10 +351,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   const pageHistory = page ? editHistory[page.id] : undefined;
   const stepEdit = useCallback((direction) => {
     if (!page) return;
-    const step = (direction < 0 ? undoStep : redoStep)(editHistory[page.id], { text: page.text ?? '', doc: page.doc ?? null });
+    const step = (direction < 0 ? undoStep : redoStep)(editHistory[page.id], { text: page.text ?? '', doc: page.doc ?? null, autocorrect: page.autocorrect ?? null });
     if (!step) return;
     setEditHistory((prev) => ({ ...prev, [page.id]: step.history }));
-    patchPage(activePage, { text: step.snapshot.text, doc: step.snapshot.doc ?? null });
+    patchPage(activePage, { text: step.snapshot.text, doc: step.snapshot.doc ?? null, ...('autocorrect' in step.snapshot ? { autocorrect: step.snapshot.autocorrect } : {}) });
   }, [page, activePage, patchPage, editHistory]);
   const compareRotation = normalizeAngle(imageAdjustments.rotation);
   const compareSource = pages[activePage]?.image ?? null;
@@ -364,7 +377,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     () => (ocrResult?.lines?.length && !aiResult ? unsureSpans(text, ocrResult) : []),
     [text, ocrResult, aiResult],
   );
-  const hasFlagged = imlaCheck.hasResults || unsure.length > 0;
+  // Automatic corrections, and words with no clear correction, where they
+  // stand in the text now.
+  const correctionSpans = useMemo(() => autocorrectSpans(text, page?.autocorrect), [text, page?.autocorrect]);
+  const hasFlagged = imlaCheck.hasResults || unsure.length > 0 || correctionSpans.length > 0;
   // The view on screen: Flagged falls back to the text once nothing is
   // flagged (the chosen tab is kept, so it returns with new marks).
   const docView = docTab === 'flagged' && !hasFlagged ? 'edit' : docTab;
@@ -460,6 +476,35 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
     }
   }, [activeLine]);
 
+  /**
+   * A choice in the pop-up of an automatic correction: undo it, use another
+   * suggestion, or keep an uncertain word. Each is one Undo step, and the
+   * change is marked done so its mark goes.
+   */
+  const resolveCorrection = (span, replacement) => {
+    const ac = page?.autocorrect;
+    if (!ac) return;
+    const changes = ac.changes.map((c, i) => (i === span.index ? { ...c, reverted: true } : c));
+    if (replacement == null || replacement === text.slice(span.start, span.end)) {
+      patchPage(activePage, { autocorrect: { ...ac, changes } });
+      return;
+    }
+    setText(text.slice(0, span.start) + replacement + text.slice(span.end), 'autocorrect', { autocorrect: { ...ac, changes } });
+  };
+  const undoAllCorrections = () => {
+    const ac = page?.autocorrect;
+    if (!ac) return;
+    let next = text;
+    const undone = new Set();
+    for (const span of [...correctionSpans].reverse()) {
+      if (span.kind !== 'corrected') continue;
+      next = next.slice(0, span.start) + span.original + next.slice(span.end);
+      undone.add(span.index);
+    }
+    const changes = ac.changes.map((c, i) => (undone.has(i) ? { ...c, reverted: true } : c));
+    setText(next, 'autocorrect', { autocorrect: { ...ac, changes } });
+  };
+
   /** An unsure word clicked in the Flagged view: select it in the editable text. */
   const pickUnsure = (span) => {
     setDocTab('edit');
@@ -475,7 +520,10 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   };
 
   // Whether the page's text differs from what was recognised.
-  const isEdited = Boolean(ocrResult?.text) && text !== ocrResult.text;
+  // The text as it came out of reading: the OCR text, or its automatic
+  // correction when that was on.
+  const readText = page?.autocorrect?.text ?? ocrResult?.text;
+  const isEdited = Boolean(readText) && text !== readText;
 
   // ── Format for reading (current page) ──────────────────────────────────
   const readingEntry = page ? reading[page.id] : undefined;
@@ -534,6 +582,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
   ];
 
   useEffect(() => { prefetchOnDemandParts(); }, []);
+  useEffect(() => { if (autoCorrect) warmAutocorrect(); }, [autoCorrect]);
 
   // Load history (migrating the old localStorage copy on first run).
   useEffect(() => {
@@ -567,6 +616,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
       aiResult: p.aiResult,
       region: p.region,
       reviewed: Boolean(p.reviewed),
+      autocorrect: p.autocorrect ?? null,
     })),
   } : null);
   const persistJob = (job) => (job
@@ -941,8 +991,21 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
           }
         }
 
+        // 4. Fix OCR slips with the word list, when switched on. The OCR text
+        //    stays in ocrResult and in autocorrect.original.
+        let text = result.text;
+        let autocorrect = null;
+        if (autoCorrect && language === 'uig' && result.text?.trim()) {
+          const fixed = await autocorrectText(result.text);
+          if (fixed) {
+            text = fixed.text;
+            autocorrect = fixed;
+          }
+        }
+
         const updated = {
-          text: result.text,
+          text,
+          autocorrect,
           confidence: result.confidence,
           ocrResult: result,
           preprocessInfo: info,
@@ -1163,7 +1226,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         return;
       }
 
-      patchPage(index, { text: result.text, confidence: null, aiResult: result, ocrResult: result, doc: null });
+      // The AI reading replaces the recognition, and with it the automatic
+      // corrections that belonged to the previous one.
+      patchPage(index, { text: result.text, confidence: null, aiResult: result, ocrResult: result, doc: null, autocorrect: null });
       saveToHistory(pagesRef.current.map((p, i) => (i === index ? { ...p, text: result.text, ocrResult: result } : p)));
     } catch (error) {
       console.error('AI fallback error:', error);
@@ -1654,6 +1719,36 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                           >
                             {straightenPage === value && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                             <T v={value ? straightenCopy.on : straightenCopy.off} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Fix OCR slips with the word list */}
+                    <div>
+                      <label className={`text-sm ${textMutedClass} flex items-center gap-2 mb-2`}>
+                        <SpellCheck className="w-4 h-4" aria-hidden="true" />
+                        <T v={autocorrectCopy.label} />
+                        <T v={autocorrectCopy.hint} className="text-xs" />
+                      </label>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={t(autocorrectCopy.label)}>
+                        {[true, false].map((value) => (
+                          <button
+                            key={String(value)}
+                            type="button"
+                            onClick={() => setAutoCorrect(value)}
+                            aria-pressed={autoCorrect === value}
+                            data-autocorrect={value ? 'on' : 'off'}
+                            className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                              autoCorrect === value
+                                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-white/20'
+                                : darkMode
+                                  ? 'bg-white/5 text-gray-400 hover:bg-white/10 border border-white/10'
+                                  : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
+                          >
+                            {autoCorrect === value && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                            <T v={value ? autocorrectCopy.on : autocorrectCopy.off} />
                           </button>
                         ))}
                       </div>
@@ -2510,7 +2605,7 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         { id: 'edit', icon: PencilLine, ...(formatted ? docTabs.readingCopy : docTabs.text) },
                         ...(hasFlagged ? [{
                           id: 'flagged', icon: SpellCheck, ...docTabs.flagged,
-                          badge: imlaCheck.activePageIssues.length + unsure.length,
+                          badge: imlaCheck.activePageIssues.length + unsure.length + correctionSpans.length,
                           badgeTone: imlaCheck.activePageIssues.length ? 'red' : 'amber',
                           title: t({ ug: 'خاتا يېزىلغان ۋە ئىشەنچسىز ئوقۇلغان سۆزلەر بەلگىلەنگەن تېكىست', en: 'The text with misspelled words and unsure readings marked' }),
                         }] : []),
@@ -2558,7 +2653,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         type="button"
                         onClick={() => {
                           if (window.confirm(t(ui.restoreConfirm))) {
-                            setText(ocrResult.text, 'restore');
+                            setText(readText, 'restore', page?.autocorrect
+                              ? { autocorrect: { ...page.autocorrect, changes: page.autocorrect.changes.map((c) => ({ ...c, reverted: false })) } }
+                              : {});
                           }
                         }}
                         className={editButtonClass}
@@ -2668,6 +2765,26 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                             <T v={flaggedLegend.unsureHint} />
                           </span>
                         )}
+                        {correctionSpans.some((sp) => sp.kind === 'corrected') && (
+                          <span className="flex items-center gap-2" data-testid="legend-corrected">
+                            <span className="w-6 border-b-2 border-emerald-500" aria-hidden="true" />
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-emerald-300' : 'text-emerald-800'}`}>{correctionSpans.filter((sp) => sp.kind === 'corrected').length}</span>
+                            <T v={autocorrectCopy.legendCorrected} />
+                          </span>
+                        )}
+                        {correctionSpans.some((sp) => sp.kind === 'uncertain') && (
+                          <span className="flex items-center gap-2" data-testid="legend-uncertain">
+                            <span className="w-6 border-b-2 border-dashed border-sky-500" aria-hidden="true" />
+                            <span className={`tabular-nums font-semibold ${darkMode ? 'text-sky-300' : 'text-sky-800'}`}>{correctionSpans.filter((sp) => sp.kind === 'uncertain').length}</span>
+                            <T v={autocorrectCopy.legendUncertain} />
+                          </span>
+                        )}
+                        {correctionSpans.length > 0 && <T v={autocorrectCopy.legendHint} />}
+                        {correctionSpans.some((sp) => sp.kind === 'corrected') && (
+                          <button type="button" onClick={undoAllCorrections} className={`min-h-9 px-3 rounded-lg text-xs ${iconButtonClass}`} data-testid="undo-all-corrections">
+                            <T v={autocorrectCopy.undoAll} />
+                          </button>
+                        )}
                       </div>
                       <ExtractedTextView
                         text={text}
@@ -2676,6 +2793,8 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
                         onFocus={(word) => { setToolTab('spelling'); imlaCheck.setFocus({ word, from: 'text' }); }}
                         unsure={unsure}
                         onPickUnsure={pickUnsure}
+                        corrections={correctionSpans}
+                        onResolveCorrection={resolveCorrection}
                         darkMode={darkMode}
                         emptyLabel={isMultiPage ? fill(t(ui.notReadYet), { n: activePage + 1 }) : undefined}
                       />

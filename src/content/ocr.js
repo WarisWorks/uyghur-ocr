@@ -491,3 +491,28 @@ export const scannerCopy = {
   straightenNote: { ug: 'ئوقۇغاندا بەتلەر ئاپتوماتىك تۈزلىنىدۇ.', en: 'Pages are straightened automatically when they are read.' },
   name: { ug: 'سكانېر {date}', en: 'Scan {date}' },
 };
+
+/** Automatic post-OCR correction with the word list. */
+export const autocorrectCopy = {
+  label: { ug: 'ئاپتوماتىك تۈزىتىش', en: 'Fix OCR slips automatically' },
+  hint: { ug: 'ئوقۇغاندىن كېيىن، خاتا ئوقۇلغان ھەرپلەرنى سۆز تىزىملىكى بىلەن تۈزىتىدۇ', en: 'After reading, fixes misread letters with a Uyghur word list' },
+  on: { ug: 'ئوچۇق', en: 'On' },
+  off: { ug: 'تاقاق', en: 'Off' },
+  legendCorrected: { ug: 'ئاپتوماتىك تۈزىتىلدى', en: 'Corrected automatically' },
+  legendUncertain: { ug: 'ئېنىق تۈزىتىش يوق', en: 'No clear correction' },
+  legendHint: { ug: 'سۆزنى چېكىپ ئەسلىنى ۋە تەۋسىيەلەرنى كۆرۈڭ', en: 'Click a word to see the original and suggestions' },
+  undoAll: { ug: 'ئاپتوماتىك تۈزىتىشلەرنىڭ ھەممىسىنى قايتۇرۇش', en: 'Undo all automatic corrections' },
+  markCorrected: { ug: 'ئاپتوماتىك تۈزىتىلدى: OCR «{word}» دەپ ئوقۇغان', en: 'Corrected automatically: OCR read “{word}”' },
+  markUncertain: { ug: 'سۆز تىزىملىكىدە يوق · تەۋسىيەلەرنى كۆرۈش', en: 'Not in the word list · see suggestions' },
+  ocrRead: { ug: 'OCR ئوقۇغىنى', en: 'OCR read' },
+  changedTo: { ug: 'تۈزىتىلگىنى', en: 'Changed to' },
+  undo: { ug: 'ئەسلىگە قايتۇرۇش', en: 'Undo' },
+  otherSuggestions: { ug: 'باشقا تەۋسىيەلەر', en: 'Other suggestions' },
+  notInList: { ug: 'بۇ سۆز سۆز تىزىملىكىدە يوق، ئېنىق تۈزىتىشىمۇ يوق.', en: 'This word is not in the word list, and has no clear correction.' },
+  suggestions: { ug: 'تەۋسىيەلەر', en: 'Suggestions' },
+  noSuggestions: { ug: 'تەۋسىيە يوق.', en: 'No suggestions.' },
+  keep: { ug: 'ئۆز پېتى قالدۇرۇش', en: 'Keep as it is' },
+  close: { ug: 'يېپىش', en: 'Close' },
+  unsureTitle: { ug: '{n}% ئىشەنچ بىلەن ئوقۇلدى · تېكىستتە تۈزىتىش ئۈچۈن چېكىڭ', en: 'Read with {n}% confidence · click to fix it in the text' },
+  spellingTitle: { ug: 'ئىملا تىزىملىكىدە كۆرسىتىش', en: 'Show in the spelling list' },
+};
