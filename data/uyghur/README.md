@@ -2,12 +2,16 @@
 
 - `uyghur_wordfreq.py`: builds a word-frequency list from a folder of
   correct Uyghur text (`words.txt`, `wordlist.csv`, `suspicious.csv`,
-  `summary.txt`). The app's normalization (`src/autocorrect/normalize.js`)
+  `summary.txt`). The corpus in [`uyghur-corpus/`](../../uyghur-corpus/)
+  imports, cleans and de-duplicates texts from your sources and runs this
+  script on them (`python3 -m uyghur_corpus build`). The app's normalization (`src/autocorrect/normalize.js`)
   is a port of its `normalize()`, held to it by
   `scripts/make-normalize-fixtures.py` and its test.
 - `testset/` (yours to add): pairs of a page image and its exact text,
   `001.jpg` + `001.txt`, `002.png` + `002.txt`, ... Real pages that people
   upload, with the text typed or corrected by hand. 20-30 pages to start.
+- `wordlist/` (written by `uyghur-corpus` build): the script's output for the
+  clean corpus, and `SOURCES.txt` with the sources and their licences.
 - `eval/` (generated, not committed): the report of
   `npm run eval:autocorrect`.
 

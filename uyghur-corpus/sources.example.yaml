@@ -1,0 +1,41 @@
+# The sources of the Uyghur corpus. Copy this file to sources.yaml (which git
+# ignores, so your paths and private sites stay on your computer) and edit it.
+#
+# Only the sources listed here are ever imported. Every source needs:
+#   name     lowercase letters, digits, - or _ (it names the files in corpus/)
+#   type     files | po | website
+#   license  the licence of the texts, e.g. "CC BY-SA 4.0", "GPL-2.0-or-later",
+#            or "permission from the author (email of 2026-12-19)"
+# Relative paths are relative to this file; ~ means your home folder.
+#
+# Order matters: when the same text is in two sources, it is kept in the one
+# listed first.
+
+sources:
+  # A folder of your own texts: .txt, .md, .html, .docx and .pdf (with a text
+  # layer; scanned PDFs need OCR first and are listed in the report).
+  - name: my-texts
+    type: files
+    path: ~/uyghur-texts
+    license: CC BY 4.0
+    # extensions: [.txt, .docx]   # optional: only these file types
+
+  # Uyghur translation files (.po), for example the ugubuntu project's.
+  # Point path at a folder: every .po file under it is read. Files whose
+  # header names another language are skipped.
+  - name: ugubuntu
+    type: po
+    path: ~/ugubuntu/po
+    license: GPL-2.0-or-later   # check the licence of each package you include
+
+  # A website. Nothing is fetched until you set allowed: true, and only after
+  # you have checked that the site's terms allow it. robots.txt is always
+  # obeyed, and there are always at least 2 seconds between requests.
+  - name: example-site
+    type: website
+    url: https://example.org/ug/
+    license: unknown           # find out before setting allowed: true
+    allowed: false
+    include: /ug/              # optional: only follow pages under this path
+    max_pages: 200             # optional, default 200
+    delay: 2                   # optional, seconds between requests; never below 2
