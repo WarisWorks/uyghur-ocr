@@ -28,6 +28,8 @@ export const SAFE_FIXES = {
 };
 
 // Tatweel, zero-width and direction marks, BOM, harakat and superscript alef.
+// The marks in this class are removed one by one, on purpose.
+// eslint-disable-next-line no-misleading-character-class
 const REMOVE_RE = /[\u0640\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u064B-\u0653\u0670]/g;
 const SAFE_RE = new RegExp(`[${Object.keys(SAFE_FIXES).join('')}]`, 'g');
 // A hamza written alone (ء or ٴ) before a letter is the carrier ئ.
