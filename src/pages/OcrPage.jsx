@@ -1226,7 +1226,9 @@ export default function OcrPage({ darkMode, isOnline, openGuide, showHistory, se
         return;
       }
 
-      patchPage(index, { text: result.text, confidence: null, aiResult: result, ocrResult: result, doc: null });
+      // The AI reading replaces the recognition, and with it the automatic
+      // corrections that belonged to the previous one.
+      patchPage(index, { text: result.text, confidence: null, aiResult: result, ocrResult: result, doc: null, autocorrect: null });
       saveToHistory(pagesRef.current.map((p, i) => (i === index ? { ...p, text: result.text, ocrResult: result } : p)));
     } catch (error) {
       console.error('AI fallback error:', error);

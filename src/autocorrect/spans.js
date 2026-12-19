@@ -1,55 +1,106 @@
 /**
  * Where the automatic corrections of a page are in its text now.
  *
- * Changes are recorded with offsets in the corrected text. The person edits
- * that text afterwards, which moves words, so each change is found again: at
- * its recorded place if the word is still there, else at the nearest place
- * the word now stands (within a few hundred characters). A change whose word
- * is gone (edited away, or undone) is no longer shown.
+ * Changes are recorded with offsets in the corrected text (`autocorrect.text`).
+ * The person edits that text afterwards, so the corrected text and the text
+ * now are compared character by character: a change keeps its mark only if
+ * its word is still there, untouched, and still a whole word, and it moves
+ * by exactly what the edits before it added or removed. A change whose word an
+ * edit touched is dropped. It is never moved to another place where the same
+ * word happens to stand: undoing it there would write an OCR error into text
+ * that was right.
  */
+import { WORD_CHAR } from './tokenize.js';
 
-const SEARCH_WINDOW = 400;
+/** Largest number of edits the comparison follows before it keeps only the untouched start and end. */
+const MAX_EDITS = 2000;
+
+/**
+ * The runs of the text that an edit did not touch: [{from, to, length}],
+ * `from` in `before`, `to` in `after`.
+ */
+export function unchangedRuns(before, after) {
+  let start = 0;
+  const limit = Math.min(before.length, after.length);
+  while (start < limit && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < limit - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  const runs = [];
+  if (start) runs.push({ from: 0, to: 0, length: start });
+  const a = before.slice(start, before.length - end);
+  const b = after.slice(start, after.length - end);
+  for (const run of middleRuns(a, b)) runs.push({ from: run.from + start, to: run.to + start, length: run.length });
+  if (end) runs.push({ from: before.length - end, to: after.length - end, length: end });
+  return runs;
+}
+
+/**
+ * Myers' diff of the middle part, as runs of equal characters. Past MAX_EDITS
+ * it gives none: only the untouched start and end are then trusted.
+ */
+function middleRuns(a, b) {
+  const n = a.length;
+  const m = b.length;
+  if (!n || !m) return [];
+  const max = Math.min(n + m, MAX_EDITS);
+  const offset = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace = [];
+  for (let d = 0; d <= max; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[offset + k] = x;
+      if (x >= n && y >= m) return backtrack(trace, a, b, d, offset);
+    }
+  }
+  return [];
+}
+
+function backtrack(trace, a, b, dEnd, offset) {
+  const runs = [];
+  let x = a.length;
+  let y = b.length;
+  for (let d = dEnd; d >= 0; d--) {
+    const prev = trace[d];
+    const k = x - y;
+    const down = k === -d || (k !== d && prev[offset + k - 1] < prev[offset + k + 1]);
+    const prevK = down ? k + 1 : k - 1;
+    const prevX = d === 0 ? 0 : prev[offset + prevK];
+    const prevY = prevX - prevK;
+    const startX = d === 0 ? 0 : down ? prevX : prevX + 1;
+    const startY = d === 0 ? 0 : startX - k;
+    if (x > startX) runs.push({ from: startX, to: startY, length: x - startX });
+    x = d === 0 ? 0 : prevX;
+    y = d === 0 ? 0 : prevY;
+  }
+  return runs.reverse();
+}
+
+function isWordAt(text, start, end) {
+  return !WORD_CHAR.test(text[start - 1] ?? '') && !WORD_CHAR.test(text[end] ?? '');
+}
 
 /**
  * @param {string} text  the page's text now
- * @param {{changes: Array<{start: number, end: number, original: string, correction: string|null}>}} autocorrect
+ * @param {{text: string, changes: Array<{start: number, end: number, original: string, correction: string|null, reverted?: boolean}>}} autocorrect
  * @returns {Array<object>} the changes still visible, with `start`/`end` in `text`, in order
  */
 export function autocorrectSpans(text, autocorrect) {
   if (!autocorrect?.changes?.length || !text) return [];
-  const taken = [];
+  const base = autocorrect.text ?? text;
+  const runs = base === text ? [{ from: 0, to: 0, length: text.length }] : unchangedRuns(base, text);
   const out = [];
-  for (const [i, change] of autocorrect.changes.entries()) {
+  for (const [index, change] of autocorrect.changes.entries()) {
     if (change.reverted) continue;
-    const word = change.correction ?? change.original;
-    let start = -1;
-    if (text.slice(change.start, change.end) === word && isWordAt(text, change.start, word.length)) start = change.start;
-    else start = nearest(text, word, change.start);
-    if (start < 0 || taken.some(([a, b]) => start < b && a < start + word.length)) continue;
-    taken.push([start, start + word.length]);
-    out.push({ ...change, index: i, start, end: start + word.length });
+    const run = runs.find((r) => change.start >= r.from && change.end <= r.from + r.length);
+    if (!run) continue;
+    const start = run.to + (change.start - run.from);
+    const end = start + (change.end - change.start);
+    if (!isWordAt(text, start, end)) continue;
+    out.push({ ...change, index, start, end });
   }
   return out.sort((a, b) => a.start - b.start);
-}
-
-const LETTER = /[\u0621-\u06FF]/;
-function isWordAt(text, start, length) {
-  return !LETTER.test(text[start - 1] ?? '') && !LETTER.test(text[start + length] ?? '');
-}
-
-function nearest(text, word, around) {
-  let best = -1;
-  let bestDistance = Infinity;
-  let from = Math.max(0, around - SEARCH_WINDOW);
-  const until = around + SEARCH_WINDOW;
-  for (;;) {
-    const at = text.indexOf(word, from);
-    if (at < 0 || at > until) break;
-    if (isWordAt(text, at, word.length) && Math.abs(at - around) < bestDistance) {
-      best = at;
-      bestDistance = Math.abs(at - around);
-    }
-    from = at + 1;
-  }
-  return best;
 }

@@ -9,7 +9,10 @@
  * script's range but is punctuation.
  */
 
-const WORD_RE = /[\u0621-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF]+/g;
+const LETTERS = '\u0621-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF';
+const WORD_RE = new RegExp(`[${LETTERS}]+`, 'g');
+/** One character of a word (not the Arabic full stop ۔, nor digits or marks of punctuation). */
+export const WORD_CHAR = new RegExp(`[${LETTERS}]`);
 
 /**
  * @param {string} text
