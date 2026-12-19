@@ -85,6 +85,15 @@ export const RULES = {
    * looks like Uyghur already; an OCR slip usually does not.
    */
   minPlausibilityGain: 0.1,
+  /**
+   * Except for a very strong winner: one look-alike swap away (cost at most
+   * this), seen at least `strongMinCount` times and `strongRatio` times more
+   * often than the runner-up. A common word one dot off is then corrected
+   * even where the slip happens to look like Uyghur (ناھايىنى → ناھايىتى).
+   */
+  strongMaxCost: 0.3,
+  strongMinCount: 1000,
+  strongRatio: 100,
 };
 
 /**
@@ -207,11 +216,14 @@ export class Corrector {
     const clear = !second
       || second.cost - best.cost >= r.clearCostMargin
       || best.count >= r.clearFrequencyRatio * Math.max(1, second.count);
+    const strong = best.cost <= r.strongMaxCost
+      && best.count >= r.strongMinCount
+      && best.count >= r.strongRatio * Math.max(1, second?.count ?? 0);
     const ok = clear
       && best.count >= r.minCount
       && best.cost <= r.autoMaxCost
       && (!short || best.cost <= r.shortAutoMaxCost)
-      && this.model.score(best.word) - this.model.score(word) >= r.minPlausibilityGain;
+      && (strong || this.model.score(best.word) - this.model.score(word) >= r.minPlausibilityGain);
     const suggestions = cands.slice(0, r.maxSuggestions).map((c) => c.word);
     return ok
       ? { action: 'correct', correction: best.word, cost: best.cost, suggestions: suggestions.filter((s) => s !== best.word) }
