@@ -79,6 +79,7 @@ const SECTIONS = [
     items: [
       { icon: Crop, ug: '«بەتنى تۈزلەش»: يانتۇ تارتىلغان بەتنى تېپىپ، قىرلىرىنى كېسىپ تۈز قىلىدۇ. تېلېفون سۈرىتى ئۈچۈن ئەڭ مۇھىم. ئۇ ئاپتوماتىك ئوچۇق.', en: 'Straighten page finds a page photographed at an angle, crops it and flattens it. It matters most for phone photos, and is on by default.' },
       { ug: 'تونۇشتىن بۇرۇن رەسىم تازىلىنىدۇ، قىيسىقلىقى توغرىلىنىدۇ. «ئاپتوماتىك» كۆپىنچە ياخشى؛ نەتىجە ناچار بولسا «سكانېر»، «سۈرەت» ياكى «ئېكران» نى سىناپ بېقىڭ.', en: 'Before reading, the image is cleaned and deskewed. Auto is usually best; if a page reads badly, try Scan, Photo or Screen.' },
+      { icon: SpellCheck, ug: '«ئاپتوماتىك تۈزىتىش»: ئوقۇغاندىن كېيىن، خاتا ئوقۇلغان ھەرپلەرنى ئۇيغۇرچە سۆز تىزىملىكى بىلەن تۈزىتىدۇ. تۈزىتىلگەن سۆزلەر «خاتا سۆزلەر» دا يېشىل كۆرۈنىدۇ؛ چېكىپ ئەسلىنى كۆرۈپ، قايتۇرالايسىز. ھازىرچە كۆڭۈلدىكى ھالىتى تاقاق.', en: 'Fix OCR slips automatically: after reading, fixes misread letters with a Uyghur word list. Corrected words show in green under Flagged words; click one to see the original and undo it. Off by default for now.' },
       { ug: 'يورۇقلۇق، سېلىشتۇرما ۋە ئايلاندۇرۇشنى قولدا تەڭشىگىلى بولىدۇ. «تونۇش قورالى كۆرىدىغىنى» دا تازىلانغان رەسىمنى كۆرەلەيسىز.', en: 'Brightness, contrast and rotation can be set by hand. “What the OCR engine sees” shows the cleaned image.' },
     ],
   },

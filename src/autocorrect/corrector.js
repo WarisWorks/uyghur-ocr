@@ -66,6 +66,9 @@ export const RULES = {
   longMaxCost: 2,
   /** A short word is only changed through cheap look-alike edits. */
   shortAutoMaxCost: 0.6,
+  /** A very short word (2-3 letters) only through a single dot swap. */
+  tinyWordLength: 3,
+  tinyAutoMaxCost: 0.35,
   /** A correction must be seen at least this many times in the word list. */
   minCount: 3,
   /** The winner must be this much closer than the runner-up… */
@@ -223,6 +226,7 @@ export class Corrector {
       && best.count >= r.minCount
       && best.cost <= r.autoMaxCost
       && (!short || best.cost <= r.shortAutoMaxCost)
+      && ([...word].length > r.tinyWordLength || best.cost <= r.tinyAutoMaxCost)
       && (strong || this.model.score(best.word) - this.model.score(word) >= r.minPlausibilityGain);
     const suggestions = cands.slice(0, r.maxSuggestions).map((c) => c.word);
     return ok

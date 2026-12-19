@@ -14,7 +14,8 @@
     "test:smoke": "node scripts/smoke.mjs",
     "bench": "vite-node bench/run.mjs --",
     "build:lexicon": "vite-node scripts/build-lexicon.mjs --",
-    "clean:lexicon": "node scripts/clean-lexicon.mjs"
+    "clean:lexicon": "node scripts/clean-lexicon.mjs",
+    "eval:autocorrect": "vite-node scripts/eval-autocorrect.mjs --"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.123.0",
